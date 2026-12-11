@@ -1,0 +1,3036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boiler monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.5.0/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6;
+    --series-1-wash: rgba(42,120,214,0.10);
+    --series-2: #eb6834;
+    --series-3: #1baf7a;
+    --series-4: #eda100;
+    --series-5: #8a63d2;
+    --muted-line: rgba(82,81,78,0.22);
+    --heat: #cde2fb,#9ec5f4,#6da7ec,#3987e5,#256abf,#184f95,#0d366b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface-1: #1a1a19;
+      --surface-2: #262624;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-1-wash: rgba(57,135,229,0.12);
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --series-4: #c98500;
+      --muted-line: rgba(195,194,183,0.20);
+      --heat: #104281,#184f95,#256abf,#3987e5,#6da7ec,#9ec5f4,#cde2fb;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface-1: #1a1a19;
+    --surface-2: #262624;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5;
+    --series-1-wash: rgba(57,135,229,0.12);
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --muted-line: rgba(195,194,183,0.20);
+    --heat: #104281,#184f95,#256abf,#3987e5,#6da7ec,#9ec5f4,#cde2fb;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--page); color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 20px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 16px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-secondary); padding: 7px 12px;
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
+  .seg button:disabled { opacity: .4; cursor: default; }
+  input[type=date], select {
+    font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  }
+  .check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); padding-bottom: 7px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .tile .label { font-size: 12px; color: var(--text-secondary); }
+  .tile .value { font-size: 22px; font-weight: 600; margin-top: 2px; }
+  .tile .note { font-size: 12px; color: var(--text-muted); }
+
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .card .hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 12px; }
+  .chart-box { position: relative; height: 380px; }
+  .chart-box.short { height: 200px; }
+  .sim-controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin: 0 0 12px; }
+  .sim-controls input[type=number], .controls input[type=number] {
+    width: 90px; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  }
+  .sim-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 16px; }
+  .sim-summary .tile { background: var(--page); }
+  .sim-summary .tile.wide { grid-column: 1 / -1; }
+  .sim-summary .tile.wide .value { font-size: 18px; }
+  #simTankNote { padding-bottom: 7px; color: var(--text-muted); }
+  .sim-calibrate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 12px; }
+  .sim-calibrate .note { font-size: 12px; color: var(--text-muted); }
+  .btn {
+    font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+  }
+  .series-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 10px; font-size: 13px; }
+  .series-toggles .lead { color: var(--text-secondary); font-size: 12px; }
+  .series-toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-primary); }
+  .series-toggles .key { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+  .series-toggles .key.bar { height: 10px; width: 10px; }
+  .card h3 { font-size: 14px; font-weight: 600; margin: 20px 0 0; }
+
+  .heat { display: grid; gap: 2px; font-size: 11px; color: var(--text-muted); overflow-x: auto; }
+  .heat .cell { height: 22px; border-radius: 3px; background: var(--surface-2); }
+  .heat .cell.nodata { background: transparent; outline: 1px dashed var(--grid); outline-offset: -1px; }
+  .heat .rowlabel { white-space: nowrap; padding-right: 8px; align-self: center; color: var(--text-secondary); }
+  .heat .collabel { text-align: center; }
+  .heat-legend { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; }
+  .heat-legend span.sw { width: 22px; height: 12px; border-radius: 2px; display: inline-block; }
+  .tip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  }
+
+  .table-wrap { max-height: 320px; overflow: auto; margin-top: 16px; border-top: 1px solid var(--grid); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  th { position: sticky; top: 0; background: var(--surface-1); color: var(--text-secondary); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .section { font-size: 18px; font-weight: 600; margin: 28px 0 2px; }
+  main > table { border-collapse: collapse; margin: 8px 0 0; }
+  main > table td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--grid); }
+  a { color: var(--series-1); }
+  .foot { font-size: 12px; color: var(--text-muted); margin-top: 16px; }
+  .today-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .today-head .note { font-size: 12px; color: var(--text-muted); }
+  #today .tiles { margin-top: 12px; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+  .pill.hot { background: rgba(235,104,52,.15); color: var(--series-2); }
+  .pill.warm { background: rgba(237,161,0,.15); color: var(--series-4); }
+  .pill.cool { background: var(--series-1-wash); color: var(--series-1); }
+  .pill.old { background: var(--surface-2); color: var(--text-secondary); }
+  /* tank picture */
+  .tank-card { display: flex; align-items: center; gap: 20px; margin-bottom: 12px; }
+  .tank-svg { width: 120px; height: 230px; flex: none; }
+  .tank-big { font-size: 30px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .tank-sub { font-size: 13px; color: var(--text-secondary); }
+  .tank-heat { font-size: 13px; margin-top: 10px; }
+  .tank-heat:empty { display: none; }
+  .tank-info .note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+  @keyframes flicker { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .7; transform: scale(.92); } }
+  .flame { transform-origin: 60px 222px; animation: flicker 1.2s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .flame { animation: none; } }
+  /* savings and heat loss */
+  #savings .tiles { margin: 12px 0; }
+  #savings .tile { background: var(--page); }
+  .loss-wrap { overflow-x: auto; }
+  .loss-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 12px; }
+  .loss-table th, .loss-table td { padding: 6px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+  .loss-table th:first-child, .loss-table td:first-child { text-align: left; }
+  .loss-table th { font-weight: 600; color: var(--text-secondary); }
+  .loss-table tr.now td { font-weight: 700; background: var(--surface-2); }
+  #lossNote { font-size: 12px; color: var(--text-muted); margin: 8px 0 0; }
+  /* optimiser */
+  #optBox .sim-summary { margin-top: 12px; }
+  .opt-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .opt-table th, .opt-table td { padding: 6px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+  .opt-table th:first-child, .opt-table td:first-child { text-align: left; white-space: normal; }
+  .opt-table th { font-weight: 600; color: var(--text-secondary); }
+  .opt-table tr.best td { font-weight: 700; background: var(--surface-2); }
+  .opt-h { font-size: 14px; margin: 20px 0 4px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .opt-h select { font: inherit; font-weight: 400; }
+  .opt-rules { font-size: 13px; line-height: 1.5; margin: 0; padding: 12px 12px 12px 32px; }
+  .opt-rules li { margin-bottom: 6px; }
+  .opt-json { font-size: 11px; max-height: 260px; overflow: auto; margin: 0; padding: 0 12px 12px; white-space: pre-wrap; word-break: break-all; }
+  #optBox details.settings { margin: 16px 0 0; }
+  /* settings folded away */
+  details.settings { flex-basis: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); }
+  details.settings > summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 600; list-style-position: inside; }
+  details.settings > summary .note { font-weight: 400; color: var(--text-muted); font-size: 12px; margin-left: 6px; }
+  details.settings[open] > summary { border-bottom: 1px solid var(--border); }
+  .settings-body { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; padding: 12px; }
+  .card details.settings { margin: 0 0 12px; }
+  .card details.settings .sim-controls, .card details.settings .sim-calibrate { padding: 12px 12px 0; margin: 0; }
+  .card details.settings .sim-calibrate { padding-bottom: 12px; }
+  .controls:not(.custom-dates) .date-field { display: none; }
+  /* view tabs: icons only on the phone; "More" holds the rarely used views there */
+  #viewSeg .ic { display: none; }
+  #viewSeg .more, .more-sheet { display: none; }
+  @media (max-width: 700px) {
+    main { padding-bottom: 96px; }
+    main > table { display: block; max-width: 100%; overflow-x: auto; }
+    main > table td { word-break: break-all; }
+    #viewField { position: absolute; width: 0; height: 0; font-size: 0; }  /* its tabs are fixed at the bottom */
+    .sim-summary { grid-template-columns: 1fr 1fr; }
+    .controls .seg:not(#viewSeg) { flex-wrap: wrap; }
+    #viewSeg {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; border: 0; border-radius: 0;
+      border-top: 1px solid var(--border); background: var(--surface-1); padding-bottom: env(safe-area-inset-bottom);
+    }
+    #viewSeg button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 10px; font-size: 11px; border: 0 !important; }
+    #viewSeg button[aria-pressed="true"] { background: transparent; color: var(--series-1); }
+    #viewSeg .ic { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #viewSeg .extra { display: none; }
+    #viewSeg .more { display: flex; }
+    .more-sheet {
+      position: fixed; right: 8px; bottom: 70px; z-index: 21; background: var(--surface-1); border: 1px solid var(--border);
+      border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 6px; flex-direction: column; min-width: 190px;
+    }
+    .more-sheet:not([hidden]) { display: flex; }
+    .more-sheet button { text-align: left; border: 0; background: transparent; font: inherit; font-size: 15px; padding: 10px 12px; border-radius: 8px; color: var(--text-primary); }
+    .more-sheet button[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
+    .tiles { grid-template-columns: 1fr 1fr; }
+    .tank-card { gap: 14px; }
+    .loss-table th:nth-child(3), .loss-table td:nth-child(3), .loss-table th:nth-child(5), .loss-table td:nth-child(5) { display: none; }
+    .loss-table th, .loss-table td { padding: 6px 6px; }
+    .tank-svg { width: 104px; height: 200px; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+    <h1>Boiler monitor</h1>
+    <p class="sub">Electric water heater: energy, tank temperature and hot water. Updated every 15 minutes.</p>
+
+
+  <section id="today">
+    <div class="today-head"><h2 class="section">Today</h2><span class="note" id="todayUpdated"></span></div>
+    <div class="card tank-card">
+      <svg id="tankSvg" class="tank-svg" viewBox="0 0 120 230" role="img" aria-label="Boiler tank"></svg>
+      <div class="tank-info">
+        <span class="pill" id="tyPill" hidden></span>
+        <div class="tank-big" id="tyLeft">–</div>
+        <div class="tank-sub" id="tyLeftNote"></div>
+        <div class="tank-heat" id="tyHeat"></div>
+        <div class="note" id="tyTempNote"></div>
+      </div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Used today</div><div class="value" id="tyUsed">–</div><div class="note" id="tyUsedNote"></div></div>
+      <div class="tile"><div class="label">Hot water today</div><div class="value" id="tyWater">–</div><div class="note" id="tyWaterNote"></div></div>
+      <div class="tile"><div class="label">Cost today</div><div class="value" id="tyCost">–</div><div class="note" id="tyCostNote"></div></div>
+      <div class="tile"><div class="label">Last heating run</div><div class="value" id="tyRun">–</div><div class="note" id="tyRunNote"></div></div>
+    </div>
+    <div class="card">
+      <h2>Last 24 hours</h2>
+      <p class="hint">Blue bars: kWh per 15 minutes. Orange line: tank temperature.</p>
+      <div class="chart-box short"><canvas id="todayChart"></canvas></div>
+    </div>
+  </section>
+
+  <section id="savings">
+    <h2 class="section">Savings and heat loss</h2>
+    <div class="card">
+      <h2>Estimated savings from switching</h2>
+      <p class="hint" id="svHint">Loading the last 30 days…</p>
+      <div class="tiles" id="svTiles"></div>
+      <div class="chart-box short" id="svChartBox" hidden><canvas id="svChart"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Heat loss by tank temperature</h2>
+      <p class="hint" id="lossHint"></p>
+      <div class="chart-box short" id="lossChartBox" hidden><canvas id="lossChart"></canvas></div>
+      <div class="loss-wrap"><table class="loss-table" id="lossTable"></table></div>
+      <p class="note" id="lossNote"></p>
+    </div>
+  </section>
+
+  <h2 class="section">Boiler energy</h2>
+  <p class="sub">Readings available: <span id="dataRange"></span></p>
+
+  <div class="controls">
+    <div class="field" id="viewField">View
+      <div class="seg" id="viewSeg">
+        <button data-v="cycles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10M10 20V6h4v14M16 20v-8h4v8"/></svg><span>Heating runs</span></button>
+        <button data-v="water"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg><span>Hot water</span></button>
+        <button data-v="bars"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16v-4M10 16V8M14 16v-6M18 16V5"/></svg><span>Bars</span></button>
+        <button data-v="heatmap"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Heatmap</span></button>
+        <button data-v="cumulative" class="extra">Running total</button>
+        <button data-v="profile" class="extra">Typical day</button>
+        <button data-v="sim" class="extra">Smart schedule</button>
+        <button data-v="plan" class="extra">Tomorrow's plan</button>
+        <button data-v="opt" class="extra">Optimiser</button>
+        <button type="button" id="moreBtn" class="more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></button>
+      </div>
+      <div class="more-sheet" id="moreSheet" hidden></div>
+    </div>
+    <div class="field" id="unitField">Interval
+      <div class="seg" id="unitSeg">
+        <button data-u="15m">15 min</button>
+        <button data-u="1h">Hour</button>
+        <button data-u="1d">Day</button>
+      </div>
+    </div>
+    <div class="field">Period
+      <div class="seg" id="rangeSeg">
+        <button data-r="1">Today</button>
+        <button data-r="7">7 days</button>
+        <button data-r="30">30 days</button>
+        <button data-r="custom">Dates…</button>
+      </div>
+    </div>
+    <label class="field date-field">From <input type="date" id="from"></label>
+    <label class="field date-field">To <input type="date" id="to"></label>
+    <details class="settings">
+    <summary>Settings <span class="note">clock, prices and tariffs, chart options</span></summary>
+    <div class="settings-body">
+    <label class="field">Clock
+      <select id="zone">
+        <option value="Europe/Chisinau">Chișinău time</option>
+        <option value="UTC">UTC (what the site shows now)</option>
+      </select>
+    </label>
+    <label class="field">Market
+      <select id="market">
+        <option value="md">Moldova (OPEM, lei)</option>
+        <option value="ro">Romania (OPCOM, €)</option>
+        <option value="tou">Household: day/night tariff</option>
+        <option value="flat">Household: single tariff</option>
+      </select>
+    </label>
+    <label class="field" id="tariffDayField">Day 07–23, lei/kWh <input type="number" id="tariffDay" min="0" step="0.01" value="3.75"></label>
+    <label class="field" id="tariffNightField">Night 23–07, lei/kWh <input type="number" id="tariffNight" min="0" step="0.01" value="2.94"></label>
+    <label class="field" id="tariffFlatField">Single, lei/kWh <input type="number" id="tariffFlat" min="0" step="0.01" value="3.56"></label>
+    <label class="field">Temperature
+      <select id="tempMode">
+        <option value="same">On the energy chart</option>
+        <option value="below">Separate chart below</option>
+      </select>
+    </label>
+    <label class="field">Price
+      <select id="priceMode">
+        <option value="same">On the energy chart</option>
+        <option value="below">Separate chart below</option>
+      </select>
+    </label>
+    <label class="field check"><input type="checkbox" id="spread"> Spread delayed meter jumps</label>
+    <label class="field check"><input type="checkbox" id="showTable"> Show table</label>
+    </div>
+    </details>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="label">Used in this range</div><div class="value" id="tTotal">–</div><div class="note" id="tTotalNote"></div></div>
+    <div class="tile"><div class="label">Average per day</div><div class="value" id="tAvg">–</div><div class="note">full days only</div></div>
+    <div class="tile"><div class="label">Busiest 15 minutes</div><div class="value" id="tPeak">–</div><div class="note" id="tPeakNote"></div></div>
+    <div class="tile"><div class="label">Cost at these prices</div><div class="value" id="tCost">–</div><div class="note" id="tCostNote"></div></div>
+  </div>
+
+  <div class="card">
+    <h2 id="cTitle"></h2>
+    <p class="hint" id="cHint"></p>
+    <div class="series-toggles" id="seriesToggles" hidden></div>
+    <details class="settings" id="simWrap" hidden>
+    <summary>Tank and heater settings <span class="note">size, power, cooling, temperatures</span></summary>
+    <div class="sim-controls" id="simControls" hidden>
+      <label class="field">Heater power, kW <input type="number" id="simPower" min="0.5" max="10" step="0.1" value="2"></label>
+      <label class="field">Full tank by
+        <select id="simReady">
+          <option value="">Any time of day</option>
+          <option value="6">06:00</option><option value="8">08:00</option><option value="12">12:00</option>
+          <option value="16">16:00</option><option value="17">17:00</option><option value="18" selected>18:00</option>
+          <option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option>
+        </select>
+      </label>
+      <label class="field">Cooling at 60 °C, °C/h <input type="number" id="simCool" min="0.1" max="5" step="0.1" value="0.8"></label>
+      <label class="field">Tank size, litres <input type="number" id="simLitres" min="10" max="500" step="10" value="80"></label>
+      <label class="field">Lowest temperature, °C <input type="number" id="simLow" min="20" max="60" step="1" value="40"></label>
+      <label class="field">Highest temperature, °C <input type="number" id="simHigh" min="45" max="80" step="1" value="65"></label>
+      <label class="field" id="coldWaterField">Cold mains water, °C <input type="number" id="coldWater" min="0" max="25" step="1" value="10"></label>
+      <span class="field" id="simTankNote"></span>
+    </div>
+    <div class="sim-calibrate" id="simCalibrateRow" hidden>
+      <button type="button" class="btn" id="simCalibrate">Use measured values</button>
+      <span class="note" id="simCalNote">Sets the highest temperature and cooling from the tank sensor (dates selected above).</span>
+    </div>
+    </details>
+    <div class="sim-summary" id="simSummary" hidden></div>
+    <div class="chart-box" id="chartBox"><canvas id="chart"></canvas></div>
+    <div id="priceWrap" hidden>
+      <h3 id="priceHead"></h3>
+      <p class="hint" id="priceHint"></p>
+      <div class="chart-box short"><canvas id="priceChart"></canvas></div>
+    </div>
+    <div id="tempWrap" hidden>
+      <h3>Tank temperature, °C</h3>
+      <p class="hint" id="tempHint"></p>
+      <div class="chart-box short"><canvas id="tempChart"></canvas></div>
+    </div>
+    <div id="heatBox" hidden></div>
+    <div id="optBox" hidden>
+      <details class="settings">
+        <summary>Rules <span class="note">peak hours, temperatures</span></summary>
+        <div class="settings-body">
+          <label class="field">Peak hours <input type="text" id="optPeaks" size="14" value="7-10, 18-22"></label>
+          <label class="field">Hot water at least, °C <input type="number" id="optMin" min="35" max="60" step="1" value="40"></label>
+          <label class="field">In peak hours at least, °C <input type="number" id="optPeakMin" min="35" max="60" step="1" value="45"></label>
+          <label class="field check"><input type="checkbox" id="optLegio" checked> Full at least once a week (against legionella)</label>
+          <span class="note" id="optFixedNote"></span>
+        </div>
+      </details>
+      <div class="sim-summary" id="optSummary"></div>
+      <div class="loss-wrap"><table class="opt-table" id="optTable"></table></div>
+      <h3 class="opt-h">One day, minute by minute <select id="optDay"></select>
+        <select id="optShow"><option value="combined">Recommended</option><option value="tuned">Your rules, tuned</option><option value="idea">Pre-heat to max, simple</option><option value="ideaL">Pre-heat to max, with learning</option></select></h3>
+      <p class="hint" id="optDayHint"></p>
+      <div class="chart-box"><canvas id="optDayChart"></canvas></div>
+      <h3 class="opt-h">Energy per day</h3>
+      <div class="chart-box short"><canvas id="optDaysChart"></canvas></div>
+      <h3 class="opt-h">What it learned: hot water used by time of day</h3>
+      <p class="hint" id="optProfileHint"></p>
+      <div class="chart-box short"><canvas id="optProfileChart"></canvas></div>
+      <h3 class="opt-h">Watch-only log: what the controller decided <select id="ctlDay"></select></h3>
+      <p class="hint" id="ctlHint"></p>
+      <div class="sim-summary" id="ctlSummary"></div>
+      <div class="chart-box" id="ctlChartBox"><canvas id="ctlChart"></canvas></div>
+      <details class="settings">
+        <summary>How the controller decides <span class="note">the rules as they would run on the device</span></summary>
+        <ol class="opt-rules" id="optRules"></ol>
+      </details>
+      <details class="settings">
+        <summary>Device settings <span class="note">tuned rules and learned profile, JSON</span></summary>
+        <div class="settings-body"><button type="button" class="btn" id="optCopy">Copy</button><span class="note" id="optCopyNote"></span></div>
+        <pre class="opt-json" id="optJson"></pre>
+      </details>
+    </div>
+    <div class="table-wrap" id="tableWrap" hidden></div>
+  </div>
+
+  <div class="card" id="bizWrap" hidden>
+    <h2>Business case per boiler</h2>
+    <p class="hint" id="bizHint"></p>
+    <div class="sim-controls" id="bizControls"></div>
+    <div class="sim-summary" id="bizSummary"></div>
+  </div>
+
+  <p class="foot">The meter sends a reading every 5 minutes, but sometimes it repeats the old number for hours and then jumps.
+    Without spreading, that whole jump lands in one bar. With <b>Spread delayed meter jumps</b> on, each jump is shared evenly
+    across the hours since the last change — an estimate, because the boiler really heats in bursts.</p>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const { DateTime } = luxon;
+
+// ---- data & energy model --------------------------------------------------
+let T = [], V = [], FIRST = 0, LAST = 0, CP_T = [], CP_V = [];
+// Data outages: stretches with no meter reading for longer than GAP_MS. Nights can be quiet
+// for ~3 h, real outages last a day or more. Energy that arrives after an outage can't be
+// placed in time, so the bars leave the outage empty instead of one huge bar at its end.
+const GAP_MS = 6 * 3600000;
+let GAPS = [];  // { start, end, jump } – last reading before, first after, kWh in between
+let BOUNDS = { first: null, last: null };
+let TT = [], TV = [], TEMP_LATEST = null;  // tank temperature readings (ms, °C)
+let PT = [], PV = [], PM = [];  // price start (ms), price per MWh, interval minutes
+let PRICE = { currency: 'MDL', operator: 'OPEM', name: 'OPEM day-ahead', household: false };  // the loaded prices
+
+// Exchanges are fetched from the server; household tariffs are generated here from the prices on the page
+const MARKETS = {
+  md: { name: 'OPEM day-ahead', household: false },
+  ro: { name: 'OPCOM day-ahead', household: false },
+  tou: { name: 'day/night tariff', household: true },
+  flat: { name: 'single tariff', household: true },
+};
+const NIGHT_FROM = 23, NIGHT_TO = 7;  // night tariff hours (Moldova time)
+const isHousehold = () => MARKETS[state.market].household;
+const tariffKey = () => [state.market, state.tariffDay, state.tariffNight, state.tariffFlat].join('|');
+
+// Hourly household prices (lei/MWh, like the exchanges) from the day before `from` to the day after `to`
+function tariffPrices(from, to) {
+  const zone = 'Europe/Chisinau', prices = [];
+  const end = DateTime.fromISO(to, { zone }).plus({ days: 2 }).startOf('day');
+  for (let h = DateTime.fromISO(from, { zone }).minus({ days: 1 }).startOf('day'); h < end; h = h.plus({ hours: 1 })) {
+    const night = h.hour >= NIGHT_FROM || h.hour < NIGHT_TO;
+    const lei = state.market === 'flat' ? state.tariffFlat : night ? state.tariffNight : state.tariffDay;
+    prices.push([h.toMillis(), lei * 1000, 60]);
+  }
+  return { prices, currency: 'MDL', operator: 'Premier Energy' };
+}
+// Prices response for the selected market and date range
+function fetchPrices(from, to) {
+  if (isHousehold()) return Promise.resolve(tariffPrices(from, to));
+  const url = new URL(PRICES_URL, window.location.origin);
+  url.searchParams.set('start_date', from);
+  url.searchParams.set('end_date', to);
+  url.searchParams.set('market', state.market);
+  return apiJson(url).catch(() => ({ prices: [] }));
+}
+// Tank temperatures from the ESP32 sensor; empty when the sensor table has no data
+function fetchTemperatures(from, to) {
+  const url = new URL(TEMPS_URL, window.location.origin);
+  url.searchParams.set('start_date', from);
+  url.searchParams.set('end_date', to);
+  return apiJson(url).catch(() => ({ temperatures: [], latest: null }));
+}
+// Measured tank temperature near moment t (within 10 minutes), or null
+function measuredTemp(t) {
+  const i = TT.length ? lastIndexAtOrBefore(TT, t + 10 * 60000) : -1;
+  return i < 0 || Math.abs(TT[i] - t) > 10 * 60000 ? null : TV[i];
+}
+// What the tank sensor shows (over the loaded readings): thermostat setting, heating and cooling speed
+const AMBIENT_C = 20;  // room temperature around the boiler, for standby losses
+const median = a => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+function sensorCalibration() {
+  if (TT.length < 120) return null;
+  const zone = 'Europe/Chisinau', dayMax = {}, heat = [], tau = [], cooling = [];
+  // Highest reading per local day (the day is looked up only when a reading crosses into the next one)
+  let d = null, dayEnd = -Infinity;
+  TT.forEach((t, i) => {
+    if (t >= dayEnd) { const dt = DateTime.fromMillis(t, { zone }); d = dt.toISODate(); dayEnd = dt.startOf('day').plus({ days: 1 }).toMillis(); }
+    dayMax[d] = Math.max(dayMax[d] ?? -Infinity, TV[i]);
+  });
+  const after = (i, ms) => { let j = i; while (j < TT.length && TT[j] < TT[i] + ms) j++; return j; };
+  // Heating: 15-minute windows in which the water warms by 2 °C or more
+  for (let i = 0; i < TT.length; i += 5) {
+    const j = after(i, 15 * 60000);
+    if (j >= TT.length || TT[j] - TT[i] > 20 * 60000) continue;
+    const rise = TV[j] - TV[i];
+    if (rise >= 2) heat.push(rise / ((TT[j] - TT[i]) / 3600000));
+  }
+  // Cooling: 3-hour windows with no heating and no large draw; tau = (T - room) / (°C lost per hour)
+  for (let i = 0; i < TT.length; i = after(i, 30 * 60000)) {
+    const j = after(i, 3 * 3600000);
+    if (j >= TT.length) break;
+    const hours = (TT[j] - TT[i]) / 3600000;
+    let quiet = hours < 3.3;
+    for (let k = i + 1; k <= j && quiet; k++) if (TV[k] - TV[k - 1] > 0.5 || TV[k] - TV[k - 1] < -1.5) quiet = false;
+    const m0 = meterAt(TT[i], false), m1 = meterAt(TT[j], false);
+    if (m0 != null && m1 != null && m1 - m0 > 0.01) quiet = false;
+    const drop = TV[i] - TV[j], mean = (TV[i] + TV[j]) / 2;
+    if (quiet && drop > 0 && drop < 6 && mean > AMBIENT_C + 10) {
+      tau.push((mean - AMBIENT_C) * hours / drop);
+      cooling.push({ temp: mean, perHour: drop / hours });  // one quiet window: its mean temperature and °C lost per hour
+    }
+  }
+  const tauH = median(tau);
+  // "Full" as the sensor reads it at rest: 20 minutes after the top of each heating rise (the top overshoots:
+  // here about 61 °C, settling to about 56 °C). The controller treats this as the thermostat's temperature.
+  const settled = [];
+  for (let i = 0; i < TT.length; ) {
+    const j0 = lastIndexAtOrBefore(TT, TT[i] - 3600000 - 1) + 1;
+    let lo = Infinity;
+    for (let q = j0; q <= i; q++) lo = Math.min(lo, TV[q]);
+    if (TV[i] - lo >= 5) {
+      let k = i;
+      while (k + 1 < TT.length && TV[k + 1] >= TV[k] - 0.25 && TT[k + 1] - TT[k] < 600000) k++;
+      const v = tempNear(TT, TV, TT[k] + 20 * 60000);
+      if (v != null) settled.push(v);
+      i = after(k, 3600000);
+    } else i++;
+  }
+  return { full: median(settled),
+    setpoint: median(Object.values(dayMax)), typical: median(TV),
+    heatRate: median(heat), tauH, coolAt60: tauH ? (60 - AMBIENT_C) / tauH : null, cooling,
+  };
+}
+// Temperature the usual heating already keeps the tank at (its standby losses are part of the usual use)
+// Virtual tank sensor: the temperature reconstructed from the energy meter alone, as Shifted Energy
+// does instead of fitting sensors. The heater switches off when the tank is full ("full" temperature);
+// the energy of the next reheat tells how much heat was drawn and lost before it; in between the
+// tank cools at the "Cooling" rate. Heating runs = meter rising at 0.5 kW or more.
+function virtualFullTemp() {
+  // Where a real sensor exists, "full" is what it usually reads; otherwise the thermostat setting
+  return TV.length ? median(TV) : state.simHigh;
+}
+function virtualTemps() {
+  if (T.length < 3) return [];
+  const C = kwhPerDegree(), tau = (60 - AMBIENT_C) / Math.max(0.05, state.simCool), full = virtualFullTemp();
+  const runs = [];
+  let cur = null;
+  for (let i = 1; i < T.length; i++) {
+    const hrs = (T[i] - T[i - 1]) / 3600000;
+    if (hrs <= 0 || hrs > 0.5 || (V[i] - V[i - 1]) / hrs < 0.5) continue;
+    if (cur && T[i - 1] - cur.end <= 11 * 60000) { cur.end = T[i]; cur.kwh += V[i] - V[i - 1]; }
+    else { if (cur) runs.push(cur); cur = { start: T[i - 1], end: T[i], kwh: V[i] - V[i - 1] }; }
+  }
+  if (cur) runs.push(cur);
+  const pts = [];
+  let prevEnd = null;
+  for (const r of runs) {
+    if (prevEnd != null && r.start > prevEnd) {
+      const cooled = AMBIENT_C + (full - AMBIENT_C) * Math.exp(-(r.start - prevEnd) / 3600000 / tau);
+      // A large reheat means water was drawn just before it (the thermostat reacts within minutes)
+      pts.push({ x: prevEnd, y: full }, { x: r.start - 5 * 60000, y: cooled }, { x: r.start, y: Math.min(cooled, full - r.kwh / C) });
+    }
+    pts.push({ x: r.end, y: full });
+    prevEnd = r.end;
+  }
+  return pts;
+}
+function interpPoints(pts, t) {
+  if (!pts.length || t < pts[0].x || t > pts[pts.length - 1].x) return null;
+  let lo = 0, hi = pts.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].x <= t) lo = m; else hi = m; }
+  const a = pts[lo], b = pts[hi];
+  return b.x === a.x ? b.y : a.y + (t - a.x) / (b.x - a.x) * (b.y - a.y);
+}
+// Average difference between the virtual and the real sensor over the loaded readings
+function virtualError() {
+  const pts = virtualTemps();
+  const errs = [];
+  for (let i = 0; i < TT.length; i += 5) { const v = interpPoints(pts, TT[i]); if (v != null) errs.push(Math.abs(v - TV[i])); }
+  return errs.length > 20 ? errs.reduce((a, e) => a + e, 0) / errs.length : null;
+}
+const virtualDataset = (rangeStart, rangeEnd) => {
+  const pts = virtualTemps().filter(p => p.x >= rangeStart && p.x <= rangeEnd);
+  return pts.length ? { type: 'line', label: 'Tank, virtual °C (from energy)', toggleKey: 'Tank virtual', order: 0, yAxisID: 'y3', data: pts,
+    borderColor: css('--series-4'), backgroundColor: css('--series-4'), borderWidth: 2, borderDash: [2, 3], pointRadius: 0, pointHoverRadius: 0 } : null;
+};
+
+function lossRefTemp() {
+  const typical = TV.length ? median(TV) : null;
+  return typical != null ? typical : state.simHigh - 5;
+}
+const priceInfo = data => ({ currency: data.currency || 'EUR', operator: data.operator || 'OPCOM', ...MARKETS[state.market] });
+// A meter whose counter drops by more than 0.5 kWh was reset (or replaced): continue
+// the count from where it was, as if the new counter started at 0
+function normaliseMeter(v) {
+  for (let i = 1, offset = 0, prev = v[0]; i < v.length; i++) {
+    const raw = v[i];
+    if (raw < prev - 0.5) offset = v[i - 1];
+    v[i] = raw + offset;
+    prev = raw;
+  }
+  return v;
+}
+
+let loadSeq = 0;
+
+// Public copy (GitHub Pages): there is no server, so the answers of the readings, temperatures and prices
+// addresses are cut here from the published data files, the same way the Django views cut them from the database
+const READINGS_URL = 'static:readings', PRICES_URL = 'static:prices', TEMPS_URL = 'static:temperatures', CONTROLLER_URL = 'static:controller';
+const STATIC_ZONE = 'Europe/Chisinau', STATIC_MAX_PRICE_DAYS = 62;
+const staticFiles = {};
+function staticFile(path) {
+  const c = staticFiles[path];
+  if (c && Date.now() - c.at < 4 * 60000) return c.p;
+  const p = fetch(path + '?v=' + Math.floor(Date.now() / 60000), { cache: 'no-store' }).then(r => r.json());
+  staticFiles[path] = { at: Date.now(), p };
+  p.catch(() => { delete staticFiles[path]; });
+  return p;
+}
+function staticWindow(q, maxDays) {
+  const today = DateTime.now().setZone(STATIC_ZONE).startOf('day');
+  const start = q.get('start_date') ? DateTime.fromISO(q.get('start_date'), { zone: STATIC_ZONE }) : today;
+  let end = q.get('end_date') ? DateTime.fromISO(q.get('end_date'), { zone: STATIC_ZONE }) : start;
+  if (maxDays && end > start.plus({ days: maxDays })) end = start.plus({ days: maxDays });
+  return [start.minus({ days: 1 }).toMillis(), end.plus({ days: 2 }).toMillis()];
+}
+async function apiJson(url) {
+  if (url.protocol !== 'static:') return fetch(url).then(r => r.json());
+  const q = url.searchParams, kind = url.pathname;
+  if (kind === 'readings') {
+    const rows = (await staticFile('data/readings.json')).readings, [a, b] = staticWindow(q);
+    let before = null;
+    for (const r of rows) { if (r[0] < a) before = r; else break; }
+    return { readings: (before ? [before] : []).concat(rows.filter(r => r[0] >= a && r[0] < b)),
+             first: rows.length ? rows[0][0] : null, last: rows.length ? rows[rows.length - 1][0] : null };
+  }
+  if (kind === 'controller') {
+    const rows = (await staticFile('data/controller.json')).decisions, [a, b] = staticWindow(q);
+    return { decisions: rows.filter(r => r[0] >= a && r[0] < b) };
+  }
+  if (kind === 'temperatures') {
+    const rows = (await staticFile('data/temperatures.json')).temperatures, [a, b] = staticWindow(q);
+    return { temperatures: rows.filter(r => r[0] >= a && r[0] < b), latest: rows.length ? rows[rows.length - 1] : null };
+  }
+  const market = q.get('market') === 'ro' ? 'ro' : 'md';
+  const data = await staticFile('data/prices-' + market + '.json'), [a, b] = staticWindow(q, STATIC_MAX_PRICE_DAYS);
+  return { ...data, prices: data.prices.filter(p => p[0] >= a && p[0] < b) };
+}
+
+
+// Everything loaded for one date range. The charts read the globals; withDataset() lets the
+// savings section run the same calculations on its own 30 days without touching the range above.
+function makeDataset(data, priceData, tempData) {
+  const T = data.readings.map(r => r[0]), V = normaliseMeter(data.readings.map(r => r[1]));
+  const FIRST = T.length ? T[0] : Infinity, LAST = T.length ? T[T.length - 1] : -Infinity;
+  // Points where the meter value actually changed (used for "spread" mode)
+  const CP_T = T.slice(0, 1), CP_V = V.slice(0, 1);
+  for (let i = 1; i < T.length; i++) if (V[i] !== V[i - 1]) { CP_T.push(T[i]); CP_V.push(V[i]); }
+  if (T.length && CP_T[CP_T.length - 1] !== LAST) { CP_T.push(LAST); CP_V.push(V[V.length - 1]); }
+  const GAPS = [];
+  for (let i = 1; i < T.length; i++)
+    if (T[i] - T[i - 1] > GAP_MS) GAPS.push({ start: T[i - 1], end: T[i], jump: Math.max(0, V[i] - V[i - 1]) });
+  return {
+    PRICE: priceInfo(priceData), TEMP_LATEST: tempData.latest,
+    TT: tempData.temperatures.map(r => r[0]), TV: tempData.temperatures.map(r => r[1]),
+    PT: priceData.prices.map(p => p[0]), PV: priceData.prices.map(p => p[1]), PM: priceData.prices.map(p => p[2]),
+    BOUNDS: { first: data.first, last: data.last }, T, V, FIRST, LAST, CP_T, CP_V, GAPS,
+  };
+}
+const currentDataset = () => ({ PRICE, TEMP_LATEST, TT, TV, PT, PV, PM, BOUNDS, T, V, FIRST, LAST, CP_T, CP_V, GAPS });
+function useDataset(ds) { ({ PRICE, TEMP_LATEST, TT, TV, PT, PV, PM, BOUNDS, T, V, FIRST, LAST, CP_T, CP_V, GAPS } = ds); }
+function withDataset(ds, fn) {
+  const saved = currentDataset();
+  useDataset(ds);
+  try { return fn(); } finally { useDataset(saved); }
+}
+
+// Returns false when a newer request was started meanwhile (its answer wins)
+async function load() {
+  const seq = ++loadSeq;
+  const url = new URL(READINGS_URL, window.location.origin);
+  url.searchParams.set('start_date', state.from);
+  url.searchParams.set('end_date', state.to);
+  const [data, priceData, tempData] = await Promise.all([
+    apiJson(url),
+    fetchPrices(state.from, state.to),
+    fetchTemperatures(state.from, state.to),
+  ]);
+  if (seq !== loadSeq) return false;
+  useDataset(makeDataset(data, priceData, tempData));
+  return true;
+}
+
+function lastIndexAtOrBefore(arr, t) {
+  let lo = 0, hi = arr.length - 1;
+  if (t < arr[0]) return -1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (arr[m] <= t) lo = m; else hi = m - 1; }
+  return lo;
+}
+function meterAt(t, spread) {
+  if (!T.length || t < FIRST || t > LAST) return null;
+  if (!spread) return V[lastIndexAtOrBefore(T, t)];
+  const i = lastIndexAtOrBefore(CP_T, t);
+  if (i === CP_T.length - 1) return CP_V[i];
+  const f = (t - CP_T[i]) / (CP_T[i + 1] - CP_T[i]);
+  return CP_V[i] + f * (CP_V[i + 1] - CP_V[i]);
+}
+// kWh used between two moments; null when there is no data for it
+// Raw mode leaves out the energy that arrived after a data outage (see GAP_MS); spread mode
+// shares it evenly over the outage, as it does with any delayed jump.
+function used(a, b, spread) {
+  if (a < FIRST || a >= LAST) return null;
+  const total = Math.max(0, meterAt(Math.min(b, LAST), spread) - meterAt(a, spread));
+  if (spread) return total;
+  let unplaced = 0;
+  for (const g of GAPS) {
+    if (g.start <= a && g.end >= b) return null;  // the whole interval falls in an outage
+    if (g.end > a && g.end <= b) unplaced += g.jump;
+  }
+  return Math.max(0, total - unplaced);
+}
+const hasGap = (a, b) => GAPS.some(g => g.start < b && g.end > a);
+
+// Price per MWh in force at moment t, or null when the exchange has no price for it
+function priceAt(t) {
+  const i = PT.length ? lastIndexAtOrBefore(PT, t) : -1;
+  return i < 0 || t >= PT[i] + PM[i] * 60000 ? null : PV[i];
+}
+// Euros for the energy used between a and b at the day-ahead price, in 15-minute steps
+function costBetween(a, b) {
+  let eur = 0, any = false;
+  for (let s = a; s < b; s += 15 * 60000) {
+    const kwh = used(s, Math.min(s + 15 * 60000, b), state.spread), price = priceAt(s);
+    if (kwh != null && price != null) { eur += kwh * price / 1000; any = true; }
+  }
+  return any ? eur : null;
+}
+const moneySymbol = (P = PRICE) => P.currency === 'EUR' ? '€' : 'lei';
+const fmtMoney = (v, P = PRICE) => v == null ? '–' : P.currency === 'EUR' ? '€' + fmt(v) : fmt(v) + ' lei';
+// Prices are kept per MWh; household tariffs are shown per kWh, as on the bill
+const priceScale = (P = PRICE) => P.household ? 1000 : 1;
+const priceUnit = (P = PRICE) => moneySymbol(P) + (P.household ? '/kWh' : '/MWh');
+const priceNum = (v, P = PRICE) => fmt(v / priceScale(P), P.household || P.currency === 'EUR' ? 2 : 0);
+const fmtPrice = (v, P = PRICE) => priceNum(v, P) + ' ' + priceUnit(P);
+const priceLabel = (P = PRICE) => P.household ? 'Tariff' : 'Day-ahead price';
+const atPrices = (P = PRICE) => P.household ? 'on your tariff' : 'at market price';
+
+const STEP = { '15m': { minutes: 15 }, '1h': { hours: 1 }, '1d': { days: 1 } };
+const UNIT_TEXT = { '15m': 'kWh per 15 min', '1h': 'kWh per hour', '1d': 'kWh per day' };
+
+function rangeBounds() {
+  const zone = state.zone;
+  const start = DateTime.fromISO(state.from, { zone }).startOf('day');
+  const end = DateTime.fromISO(state.to, { zone }).plus({ days: 1 }).startOf('day');
+  return { start, end };
+}
+function buckets(unit) {
+  const { start, end } = rangeBounds();
+  const out = [];
+  for (let d = start; d < end; ) {
+    const n = d.plus(STEP[unit]);
+    out.push({ start: d, end: n, value: used(d.toMillis(), n.toMillis(), state.spread) });
+    d = n;
+  }
+  return out;
+}
+
+// ---- state & controls ------------------------------------------------------
+const state = { view: 'cycles', rangeMode: '1', unit: '15m', from: '', to: '', zone: 'Europe/Chisinau', spread: false, table: false, market: 'md', tariffDay: 3.75, tariffNight: 2.94, tariffFlat: 3.56, priceMode: 'same', simPower: 2, simReady: 18, simCool: 0.8, tempMode: 'same', simLitres: 80, simLow: 40, simHigh: 65, coldWater: 10, optPeaks: '7-10, 18-22', optMin: 40, optPeakMin: 45, optLegio: true,
+  bizRate: 19.8, bizKw: 0.5, bizPay: 4, bizMonths: 12, bizShare: 30, bizHw: 80, bizLife: 7, bizComm: 0.5, bizFixed: 150000 };
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (v, d = 2) => v == null ? '–' : v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// Quarter-hours are too short for the hot-water estimate (the tank sensor lags behind the heater)
+const effectiveUnit = () => state.view === 'water' && state.unit === '15m' ? '1h' : state.unit;
+function syncControls() {
+  document.querySelectorAll('#viewSeg button[data-v], #moreSheet button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === state.view));
+  $('moreBtn').setAttribute('aria-pressed', !!document.querySelector('#viewSeg .extra[data-v="' + state.view + '"]'));
+  document.querySelectorAll('#rangeSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === state.rangeMode));
+  document.querySelector('.controls').classList.toggle('custom-dates', state.rangeMode === 'custom');
+  document.querySelectorAll('#unitSeg button').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.u === effectiveUnit());
+    b.disabled = !(state.view === 'bars' || (state.view === 'water' && b.dataset.u !== '15m'));
+  });
+  const zone = state.zone;
+  if (BOUNDS.first) $('from').min = $('to').min = DateTime.fromMillis(BOUNDS.first, { zone }).toISODate();
+  // up to today even when the last reading is older, so today can be picked (it shows as no data)
+  const today = DateTime.now().setZone(zone).toISODate();
+  const lastDay = BOUNDS.last ? DateTime.fromMillis(BOUNDS.last, { zone }).toISODate() : today;
+  $('from').max = $('to').max = lastDay > today ? lastDay : today;
+}
+document.querySelectorAll('#viewSeg button[data-v]').forEach(b => b.onclick = () => { state.view = b.dataset.v; render(); });
+// Phone: the rarely used views open from "More" at the end of the tab bar
+$('moreBtn').onclick = e => {
+  e.stopPropagation();
+  const sheet = $('moreSheet');
+  if (!sheet.hidden) { sheet.hidden = true; return; }
+  sheet.innerHTML = '';
+  document.querySelectorAll('#viewSeg .extra').forEach(x => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.v = x.dataset.v; b.textContent = x.textContent;
+    b.setAttribute('aria-pressed', x.dataset.v === state.view);
+    b.onclick = () => { sheet.hidden = true; state.view = x.dataset.v; render(); };
+    sheet.append(b);
+  });
+  sheet.hidden = false;
+};
+document.addEventListener('click', e => { if (!$('moreSheet').contains(e.target)) $('moreSheet').hidden = true; });
+// Period buttons: the last 1, 7 or 30 days up to today, or own dates
+function applyRange(mode) {
+  state.rangeMode = mode;
+  if (mode === 'custom') { render(); return; }
+  const today = DateTime.now().setZone(state.zone).startOf('day');
+  state.to = today.toISODate();
+  state.from = today.minus({ days: Number(mode) - 1 }).toISODate();
+  reload();
+}
+document.querySelectorAll('#rangeSeg button').forEach(b => b.onclick = () => applyRange(b.dataset.r));
+document.querySelectorAll('#unitSeg button').forEach(b => b.onclick = () => { state.unit = b.dataset.u; render(); });
+$('from').onchange = e => { state.rangeMode = 'custom'; state.from = e.target.value; if (state.to < state.from) state.to = state.from; reload(); };
+$('to').onchange = e => { state.rangeMode = 'custom'; state.to = e.target.value; if (state.from > state.to) state.from = state.to; reload(); };
+$('zone').onchange = e => { state.zone = e.target.value; reload(); };
+$('spread').onchange = e => { state.spread = e.target.checked; render(); };
+$('showTable').onchange = e => { state.table = e.target.checked; render(); };
+$('priceMode').onchange = e => { state.priceMode = e.target.value; render(); };
+$('market').onchange = e => { state.market = e.target.value; saveSettings(); reload(); };
+for (const k of ['tariffDay', 'tariffNight', 'tariffFlat']) {
+  $(k).onchange = e => { state[k] = Math.max(0, parseFloat(e.target.value) || 0); saveSettings(); reload(); };
+}
+$('simPower').onchange = e => { state.simPower = Math.max(0.1, parseFloat(e.target.value) || 2); saveSettings(); render(); };
+$('simReady').onchange = e => { state.simReady = e.target.value === '' ? null : parseInt(e.target.value, 10); saveSettings(); render(); };
+$('simCool').onchange = e => { state.simCool = Math.min(5, Math.max(0.1, parseFloat(e.target.value) || 0.8)); e.target.value = state.simCool; saveSettings(); render(); };
+$('tempMode').onchange = e => { state.tempMode = e.target.value; saveSettings(); render(); };
+$('simCalibrate').onclick = () => {
+  const cal = sensorCalibration();
+  if (!cal || cal.setpoint == null) { $('simCalNote').textContent = 'No tank sensor data for the dates selected above.'; return; }
+  state.simHigh = Math.max(state.simLow + 1, Math.min(80, Math.round(cal.setpoint)));
+  if (cal.coolAt60 != null) state.simCool = Math.min(5, Math.max(0.1, Math.round(cal.coolAt60 * 10) / 10));
+  $('simHigh').value = state.simHigh; $('simCool').value = state.simCool;
+  $('simCalNote').textContent = 'Set from the sensor: highest ' + fmt(state.simHigh, 0) + ' °C, cooling ' + fmt(state.simCool, 1) + ' °C/h at 60 °C.';
+  saveSettings(); render();
+};
+$('coldWater').onchange = e => { state.coldWater = Math.min(25, Math.max(0, parseFloat(e.target.value) || 10)); e.target.value = state.coldWater; saveSettings(); render(); };
+$('simLitres').onchange = e => { state.simLitres = Math.max(0, parseFloat(e.target.value) || 0); saveSettings(); render(); };
+$('simLow').onchange = e => { state.simLow = Math.min(state.simHigh - 1, Math.max(TANK_COLD_C, parseFloat(e.target.value) || 40)); e.target.value = state.simLow; saveSettings(); render(); };
+$('simHigh').onchange = e => { state.simHigh = Math.max(state.simLow + 1, Math.min(80, parseFloat(e.target.value) || 65)); e.target.value = state.simHigh; saveSettings(); render(); };
+
+// Business case inputs (shown under the smart schedule); money in euros
+const BIZ_FIELDS = [
+  { key: 'bizKw', label: 'Flexible capacity per boiler, kW', step: 0.1, min: 0, max: 10 },
+  { key: 'bizPay', label: 'Capacity payment, € per kW per month', step: 0.5, min: 0, max: 100 },
+  { key: 'bizMonths', label: 'Months paid per year', step: 1, min: 0, max: 12 },
+  { key: 'bizShare', label: 'Share paid to the household, %', step: 5, min: 0, max: 100 },
+  { key: 'bizHw', label: 'Controller + installation, €', step: 10, min: 0, max: 2000 },
+  { key: 'bizLife', label: 'Controller lifetime, years', step: 1, min: 1, max: 20 },
+  { key: 'bizComm', label: 'Connectivity, € per month', step: 0.1, min: 0, max: 20 },
+  { key: 'bizFixed', label: 'Platform + team, € per year', step: 10000, min: 0, max: 10000000 },
+  { key: 'bizRate', label: 'Lei per euro', step: 0.1, min: 1, max: 100 },
+];
+$('bizControls').innerHTML = BIZ_FIELDS.map(f =>
+  `<label class="field">${f.label} <input type="number" id="${f.key}" min="${f.min}" max="${f.max}" step="${f.step}"></label>`).join('');
+for (const f of BIZ_FIELDS) {
+  $(f.key).onchange = e => {
+    const v = parseFloat(e.target.value);
+    state[f.key] = Math.min(f.max, Math.max(f.min, isNaN(v) ? state[f.key] : v));
+    e.target.value = state[f.key]; saveSettings(); render();
+  };
+}
+
+// Series switched off with the "Show" checkboxes or the legend (remembered with the settings)
+const hiddenSeries = new Set();
+
+// Boiler settings are remembered in this browser only
+const SETTINGS_KEY = 'boiler-sim-settings';
+function saveSettings() {
+  try {
+    const { simPower, simReady, simCool, simLitres, simLow, simHigh, market, tariffDay, tariffNight, tariffFlat, tempMode, coldWater,
+            optPeaks, optMin, optPeakMin, optLegio } = state;
+    const biz = Object.fromEntries(BIZ_FIELDS.map(f => [f.key, state[f.key]]));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ simPower, simReady, simCool, simLitres, simLow, simHigh, market, tariffDay, tariffNight, tariffFlat, tempMode, coldWater,
+      optPeaks, optMin, optPeakMin, optLegio, ...biz, hiddenSeries: [...hiddenSeries] }));
+  } catch (e) { /* storage unavailable: settings just aren't remembered */ }
+}
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    for (const k of ['simPower', 'simReady', 'simCool', 'simLitres', 'simLow', 'simHigh', 'market', 'tariffDay', 'tariffNight', 'tariffFlat', 'tempMode', 'coldWater',
+      'optPeaks', 'optMin', 'optPeakMin', 'optLegio', ...BIZ_FIELDS.map(f => f.key)]) if (k in saved) state[k] = saved[k];
+  } catch (e) { /* ignore broken or unavailable storage */ }
+  $('simPower').value = state.simPower;
+  $('simReady').value = state.simReady == null ? '' : String(state.simReady);
+  $('simCool').value = state.simCool;
+  $('tempMode').value = state.tempMode;
+  try { (JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}').hiddenSeries || []).forEach(k => hiddenSeries.add(k)); } catch (e) { /* ignore */ }
+  $('simLitres').value = state.simLitres;
+  $('optPeaks').value = state.optPeaks; $('optMin').value = state.optMin; $('optPeakMin').value = state.optPeakMin; $('optLegio').checked = state.optLegio;
+  $('coldWater').value = state.coldWater;
+  $('simLow').value = state.simLow;
+  $('simHigh').value = state.simHigh;
+  $('market').value = state.market;
+  for (const k of ['tariffDay', 'tariffNight', 'tariffFlat']) $(k).value = state[k];
+  for (const f of BIZ_FIELDS) $(f.key).value = state[f.key];
+}
+loadSettings();
+
+// Heat stored in the tank above cold mains water: litres x 4.186 kJ/(kg.K) x (T - 15 °C), in kWh
+const TANK_COLD_C = 15;
+const kwhPerDegree = () => state.simLitres * 4.186 / 3600;
+const tankKwh = () => kwhPerDegree() * (state.simHigh - TANK_COLD_C);
+const tankLowKwh = () => kwhPerDegree() * (state.simLow - TANK_COLD_C);
+const tankTemp = kwh => TANK_COLD_C + kwh / kwhPerDegree();
+
+// ---- rendering -------------------------------------------------------------
+let chart = null, priceChart = null, tempChart = null;
+const Y_AXIS_WIDTH = 64;  // same on the bar and price charts so their time axes line up
+
+function baseScales(yTitle) {
+  return {
+    y: {
+      beginAtZero: true,
+      title: { display: true, text: yTitle, color: css('--text-secondary') },
+      grid: { color: css('--grid') }, border: { display: false },
+      ticks: { color: css('--text-muted') },
+    },
+  };
+}
+function timeAxis(unit) {
+  return {
+    type: 'time',
+    adapters: { date: { zone: state.zone } },
+    time: { displayFormats: { minute: 'HH:mm', hour: 'HH:mm', day: 'd LLL' }, ...(unit ? { unit } : {}) },
+    grid: { display: false }, border: { color: css('--axis') },
+    ticks: { color: css('--text-muted'), maxRotation: 0, autoSkipPadding: 16, major: { enabled: true },
+             font: ctx => ctx.tick && ctx.tick.major ? { weight: '600' } : {} },
+  };
+}
+function tooltipStyle() {
+  return {
+    backgroundColor: css('--surface-1'), titleColor: css('--text-primary'), bodyColor: css('--text-secondary'),
+    borderColor: css('--border'), borderWidth: 1, padding: 10, displayColors: false,
+  };
+}
+
+// One key per series, independent of units and interval ("Energy", "Tank measured", ...)
+function seriesKey(ds) {
+  if (ds.toggleKey) return ds.toggleKey;
+  const label = ds.label || '';  // some helper datasets have no label
+  const name = label.split(',')[0].trim();
+  return name + (/measured/.test(label) ? ' measured' : /\(model\)/.test(label) ? ' model' : '');
+}
+function setSeries(key, visible) {
+  if (visible) hiddenSeries.delete(key); else hiddenSeries.add(key);
+  saveSettings();
+  if (!chart) return;
+  chart.data.datasets.forEach((ds, i) => { if (seriesKey(ds) === key) chart.setDatasetVisibility(i, visible); });
+  chart.update('none');
+  renderToggles();
+}
+// "Show:" checkboxes for the main chart's series
+function renderToggles() {
+  const box = $('seriesToggles');
+  const seen = new Map();
+  if (chart) chart.data.datasets.forEach(ds => { const k = seriesKey(ds); if (!seen.has(k)) seen.set(k, ds); });
+  box.hidden = seen.size < 2;
+  if (box.hidden) { box.innerHTML = ''; return; }
+  box.innerHTML = '<span class="lead">Show:</span>';
+  for (const [key, ds] of seen) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !hiddenSeries.has(key);
+    input.onchange = () => setSeries(key, input.checked);
+    const swatch = document.createElement('span');
+    swatch.className = 'key' + ((ds.type || chart.config.type) === 'bar' ? ' bar' : '');
+    const color = ds.toggleColor || ds.borderColor || ds.backgroundColor;
+    swatch.style.background = typeof color === 'string' ? color : css('--text-muted');
+    if (ds.borderDash) swatch.style.background = 'repeating-linear-gradient(90deg,' + color + ' 0 5px, transparent 5px 8px)';
+    label.append(input, swatch, document.createTextNode(key));
+    box.append(label);
+  }
+}
+// Applies the remembered choices to a freshly built chart
+function applyHiddenSeries() {
+  if (!chart) return;
+  let changed = false;
+  chart.data.datasets.forEach((ds, i) => { if (hiddenSeries.has(seriesKey(ds))) { chart.setDatasetVisibility(i, false); changed = true; } });
+  if (changed) chart.update('none');
+}
+// Clicking a legend entry switches the series the same way as its checkbox
+Chart.defaults.plugins.legend.onClick = (e, item, legend) => {
+  const ds = legend.chart.data.datasets[item.datasetIndex];
+  if (legend.chart === chart && ds) setSeries(seriesKey(ds), !legend.chart.isDatasetVisible(item.datasetIndex));
+};
+// Scales of hidden series disappear with them
+Chart.defaults.scales.linear.display = 'auto';
+
+function render() {
+  syncControls();
+  $('from').value = state.from; $('to').value = state.to;
+  $('dataRange').textContent = BOUNDS.first ? DateTime.fromMillis(BOUNDS.first, { zone: state.zone }).toFormat('d LLL') + ' – ' +
+    DateTime.fromMillis(BOUNDS.last, { zone: state.zone }).toFormat('d LLL yyyy, HH:mm') : 'none yet';
+  renderTiles();
+  if (chart) { chart.destroy(); chart = null; }
+  if (priceChart) { priceChart.destroy(); priceChart = null; }
+  if (tempChart) { tempChart.destroy(); tempChart = null; }
+  $('tempWrap').hidden = !(TT.length && (state.view === 'cumulative' || (state.view === 'bars' && state.tempMode === 'below')));
+  $('priceWrap').hidden = !(state.view === 'bars' && PT.length && state.priceMode === 'below');
+  $('priceHead').textContent = priceLabel() + ', ' + priceUnit();
+  $('priceHint').textContent = PRICE.household
+    ? 'Household tariff as entered above (Premier Energy regulated prices from 2 April 2026 by default; check your bill).'
+    : (PRICE.operator === 'OPEM'
+      ? 'Wholesale price from OPEM, the Moldovan power exchange (hourly).'
+      : 'Wholesale price from OPCOM, the Romanian power exchange (quarter-hourly, same clock as Chișinău).') +
+      ' A household bill also includes grid fees and taxes.';
+  $('tariffDayField').hidden = $('tariffNightField').hidden = state.market !== 'tou';
+  $('tariffFlatField').hidden = !isHousehold();
+  $('chartBox').hidden = ['heatmap', 'opt'].includes(state.view);
+  $('optBox').hidden = state.view !== 'opt';
+  $('unitField').hidden = !['bars', 'water'].includes(state.view);
+  $('simControls').hidden = $('simWrap').hidden = !['sim', 'plan', 'water'].includes(state.view);
+  $('coldWaterField').hidden = state.view !== 'water';
+  $('simSummary').hidden = !['sim', 'plan', 'cycles', 'water'].includes(state.view);
+  $('simCalibrateRow').hidden = !(['sim', 'plan', 'water'].includes(state.view) && TT.length);
+  $('simTankNote').textContent = 'Usable heat ≈ ' + fmt(tankKwh() - tankLowKwh(), 1) + ' kWh between ' +
+    fmt(state.simLow, 0) + ' and ' + fmt(state.simHigh, 0) + ' °C';
+  $('heatBox').hidden = state.view !== 'heatmap';
+  $('bizWrap').hidden = state.view !== 'sim';
+  const rows = ({ cycles: renderCycles, water: renderWater, bars: renderBars, cumulative: renderCumulative, heatmap: renderHeatmap, profile: renderProfile, sim: renderSim, plan: renderPlan, opt: renderOpt })[state.view]();
+  if (!$('tempWrap').hidden) renderTempChart();
+  applyHiddenSeries();
+  renderToggles();
+  renderTable(rows);
+  if (lastToday) renderToday(lastToday);  // settings such as tank size also change the today panel
+  renderSavings();
+}
+
+// Tank temperature on the same time axis as the chart above (same axis widths so they line up)
+function renderTempChart() {
+  const { start, end } = rangeBounds();
+  const rangeStart = start.toMillis(), rangeEnd = end.toMillis();
+  const pts = [];
+  TT.forEach((t, i) => { if (t >= rangeStart && t < rangeEnd) pts.push({ x: t, y: TV[i] }); });
+  const rightAxis = chart && chart.options.scales.y2 ? Y_AXIS_WIDTH : 0;
+  const lo = state.simLow, hi = state.simHigh;
+  $('tempHint').textContent = pts.length
+    ? 'Measured by the ESP32 sensor once a minute. Lowest ' + fmt(Math.min(...pts.map(p => p.y)), 1) + ' °C, highest ' +
+      fmt(Math.max(...pts.map(p => p.y)), 1) + ' °C in this range.'
+    : 'No temperature readings in this range.';
+  tempChart = new Chart($('tempChart'), {
+    type: 'line',
+    data: { datasets: [{
+      data: pts, borderColor: css('--series-4'), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
+      pointHoverBorderWidth: 2, pointHoverBorderColor: css('--surface-1'), pointHoverBackgroundColor: css('--series-4'),
+      spanGaps: 15 * 60000,
+    }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis(state.view === 'bars' && state.unit === '1d' ? 'day' : null), offset: state.view === 'bars' && state.unit === '1d', min: rangeStart, max: rangeEnd },
+        y: {
+          title: { display: true, text: '°C', color: css('--text-secondary') },
+          grid: { color: css('--grid') }, border: { display: false },
+          ticks: { color: css('--text-muted') }, afterFit: a => { a.width = Y_AXIS_WIDTH; },
+          suggestedMin: Math.min(lo, 30), suggestedMax: Math.max(hi, 65),
+        },
+        y2: { position: 'right', display: rightAxis > 0, grid: { display: false }, border: { display: false },
+              ticks: { display: false }, afterFit: a => { a.width = rightAxis; } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => DateTime.fromMillis(items[0].raw.x, { zone: state.zone }).toFormat('ccc d LLL, HH:mm'),
+          label: item => fmt(item.raw.y, 1) + ' °C',
+        } },
+      },
+    },
+  });
+}
+
+function renderTiles() {
+  const { start, end } = rangeBounds();
+  const total = used(Math.max(start.toMillis(), FIRST), end.toMillis(), state.spread);
+  $('tTotal').textContent = total == null ? '–' : fmt(total) + ' kWh';
+  $('tTotalNote').textContent = start.toMillis() < FIRST || end.toMillis() > LAST || hasGap(start.toMillis(), end.toMillis())
+    ? 'part of the range has no data' : '';
+
+  const days = buckets('1d').filter(b => b.start.toMillis() >= FIRST && b.end.toMillis() <= LAST
+    && !hasGap(b.start.toMillis(), b.end.toMillis()));
+  $('tAvg').textContent = days.length ? fmt(days.reduce((s, b) => s + b.value, 0) / days.length) + ' kWh' : '–';
+
+  const q = buckets('15m').filter(b => b.value != null);
+  const peak = q.reduce((m, b) => (!m || b.value > m.value ? b : m), null);
+  $('tPeak').textContent = peak ? fmt(peak.value) + ' kWh' : '–';
+  $('tPeakNote').textContent = peak ? peak.start.toFormat('ccc d LLL, HH:mm') + '–' + peak.end.toFormat('HH:mm') : '';
+
+  const cost = costBetween(start.toMillis(), end.toMillis());
+  $('tCost').textContent = fmtMoney(cost);
+  $('tCostNote').textContent = cost == null ? 'no prices for these days' : PRICE.name + (PRICE.household ? '' : ', energy only');
+}
+
+// Shades data outages (GAPS) behind the bars, so an empty stretch reads as "no data"
+const gapShade = {
+  id: 'gapShade',
+  beforeDatasetsDraw(c) {
+    const x = c.scales.x, area = c.chartArea, ctx = c.ctx;
+    ctx.save();
+    ctx.fillStyle = css('--grid');
+    for (const g of GAPS) {
+      const x0 = Math.max(x.getPixelForValue(g.start), area.left), x1 = Math.min(x.getPixelForValue(g.end), area.right);
+      if (x1 > x0) ctx.fillRect(x0, area.top, x1 - x0, area.bottom - area.top);
+    }
+    ctx.restore();
+  },
+};
+
+function renderBars() {
+  const unit = state.unit;
+  const data = buckets(unit);
+  const { start, end } = rangeBounds();
+  const rangeStart = start.toMillis(), rangeEnd = end.toMillis();
+  const hasPrices = PT.length > 0;
+  data.forEach(b => { b.cost = hasPrices ? costBetween(b.start.toMillis(), b.end.toMillis()) : null; });
+  $('cTitle').textContent = 'Energy used, ' + UNIT_TEXT[unit];
+  const outage = hasGap(rangeStart, rangeEnd);
+  $('cHint').textContent = (state.spread ? 'Delayed meter jumps are spread out (estimate).' : 'Raw: each meter jump counts in the interval it arrived.')
+    + (outage ? state.spread ? ' Energy after a data outage is spread over the outage.' : ' Data outages are left empty: the energy that arrived after them is not shown.' : '');
+  const priceOnChart = hasPrices && state.priceMode === 'same';
+  if (priceOnChart) data.forEach(b => { b.price = avgPrice(b.start.toMillis(), b.end.toMillis()); });
+  const datasets = [{
+    label: 'Energy, ' + UNIT_TEXT[unit], order: 1,
+    data: data.map(b => ({ x: (b.start.toMillis() + b.end.toMillis()) / 2, y: b.value, b })),
+    backgroundColor: css('--series-1'), borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: 'start',
+    barPercentage: 0.88, categoryPercentage: 1, maxBarThickness: 24,
+  }];
+  const virtual = state.tempMode === 'same' ? virtualDataset(rangeStart, rangeEnd) : null;
+  const tempOnChart = state.tempMode === 'same' && (TT.length > 0 || virtual != null);
+  if (tempOnChart && TT.length) {
+    const pts = [];
+    TT.forEach((t, i) => { if (t >= rangeStart && t < rangeEnd) pts.push({ x: t, y: TV[i] }); });
+    datasets.push({ type: 'line', label: 'Tank temperature, °C (outer scale)', order: 0, yAxisID: 'y3', data: pts,
+      borderColor: css('--series-4'), backgroundColor: css('--series-4'), borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, spanGaps: 15 * 60000 });
+  }
+  if (virtual) datasets.push(virtual);
+  if (priceOnChart) datasets.push({
+    type: 'line', label: priceLabel() + ', ' + priceUnit() + ' (right scale)', order: 0, yAxisID: 'y2',
+    data: pricePoints(rangeStart, rangeEnd), borderColor: css('--series-2'), backgroundColor: css('--series-2'),
+    borderWidth: 2, stepped: 'after', pointRadius: 0, pointHoverRadius: 0,
+  });
+  chart = new Chart($('chart'), {
+    type: 'bar',
+    data: { datasets },
+    plugins: [gapShade],
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis(unit === '1d' ? 'day' : null), offset: unit === '1d', min: rangeStart, max: rangeEnd },
+        y: { ...baseScales(UNIT_TEXT[unit]).y, afterFit: a => { a.width = Y_AXIS_WIDTH; } },
+        ...(priceOnChart ? { y2: {
+          position: 'right', afterFit: a => { a.width = Y_AXIS_WIDTH; },
+          title: { display: true, text: 'Price, ' + priceUnit(), color: css('--text-secondary') },
+          grid: { drawOnChartArea: false }, border: { display: false },
+          ticks: { color: css('--text-muted') },
+        } } : {}),
+        ...(tempOnChart ? { y3: tempAxis() } : {}),
+      },
+      plugins: {
+        legend: { display: priceOnChart || tempOnChart, position: 'top', align: 'start',
+          labels: { color: css('--text-secondary'), boxWidth: 16, boxHeight: 8, sort: (a, b) => a.datasetIndex - b.datasetIndex } },
+        tooltip: { ...tooltipStyle(), filter: item => item.dataset.type !== 'line', callbacks: {
+          title: items => { const b = items[0].raw.b; return unit === '1d' ? b.start.toFormat('cccc d LLL') : b.start.toFormat('ccc d LLL, HH:mm') + '–' + b.end.toFormat('HH:mm'); },
+          label: item => fmt(item.raw.y) + ' kWh',
+          afterLabel: item => {
+            const b = item.raw.b, lines = [];
+            if (b.price != null) lines.push((unit === '15m' ? 'Price ' : 'Average price ') + fmtPrice(b.price));
+            if (b.cost != null) lines.push('≈ ' + fmtMoney(b.cost) + ' ' + atPrices());
+            const tank = unit === '1d' ? null : measuredTemp(b.end.toMillis());
+            if (tank != null) lines.push('Tank ' + fmt(tank, 1) + ' °C at ' + b.end.toFormat('HH:mm'));
+            return lines;
+          },
+        } },
+      },
+    },
+  });
+  if (hasPrices && !priceOnChart) renderPriceChart(rangeStart, rangeEnd, unit === '1d');
+  const label = b => b.start.toFormat(unit === '1d' ? 'ccc d LLL' : 'ccc d LLL HH:mm');
+  return hasPrices
+    ? { head: ['Interval start', UNIT_TEXT[unit], moneySymbol() + ' ' + atPrices()], rows: data.map(b => [label(b), fmt(b.value), fmtMoney(b.cost)]) }
+    : { head: ['Interval start', UNIT_TEXT[unit]], rows: data.map(b => [label(b), fmt(b.value)]) };
+}
+
+// Price steps overlapping the range; the last price is repeated at its end time so the final step is drawn
+function pricePoints(rangeStart, rangeEnd, P = { t: PT, v: PV, m: PM, ...PRICE }) {
+  const pts = [], scale = priceScale(P);
+  P.t.forEach((t, i) => { if (t + P.m[i] * 60000 > rangeStart && t < rangeEnd) pts.push({ x: t, y: P.v[i] / scale, v: P.v[i], m: P.m[i] }); });
+  if (pts.length) { const l = pts[pts.length - 1]; pts.push({ ...l, x: l.x + l.m * 60000, end: true }); }
+  return pts;
+}
+// Average EUR/MWh over a bucket (15-minute steps), or null without prices
+function avgPrice(a, b) {
+  let sum = 0, n = 0;
+  for (let s = a; s < b; s += 15 * 60000) { const p = priceAt(s); if (p != null) { sum += p; n++; } }
+  return n ? sum / n : null;
+}
+
+function renderPriceChart(rangeStart, rangeEnd, offset) {
+  const pts = pricePoints(rangeStart, rangeEnd);
+  priceChart = new Chart($('priceChart'), {
+    type: 'line',
+    data: { datasets: [{
+      data: pts, borderColor: css('--series-2'), borderWidth: 2, stepped: 'after',
+      pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2,
+      pointHoverBorderColor: css('--surface-1'), pointHoverBackgroundColor: css('--series-2'),
+    }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis(offset ? 'day' : null), offset, min: rangeStart, max: rangeEnd },
+        y: {
+          title: { display: true, text: priceUnit(), color: css('--text-secondary') },
+          grid: { color: css('--grid') }, border: { display: false },
+          ticks: { color: css('--text-muted') }, afterFit: a => { a.width = Y_AXIS_WIDTH; },
+        },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), filter: item => !item.raw.end, callbacks: {
+          title: items => {
+            const s = DateTime.fromMillis(items[0].raw.x, { zone: state.zone });
+            return s.toFormat('ccc d LLL, HH:mm') + '–' + s.plus({ minutes: items[0].raw.m }).toFormat('HH:mm');
+          },
+          label: item => fmtPrice(item.raw.v) + (PRICE.household ? '' : ' (' + fmtMoney(item.raw.v / 1000) + ' per kWh)'),
+        } },
+      },
+    },
+  });
+}
+
+function renderCumulative() {
+  const { start } = rangeBounds();
+  const data = buckets('15m').map(b => {
+    const t = b.end.toMillis();
+    const s = Math.max(start.toMillis(), FIRST);
+    return { x: t, y: t <= LAST && t > s ? meterAt(t, state.spread) - meterAt(s, state.spread) : null };
+  });
+  $('cTitle').textContent = 'Running total, kWh since ' + start.toFormat('d LLL HH:mm');
+  $('cHint').textContent = 'Steep parts = boiler heating. Flat parts = idle (or the meter not updating).';
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: { datasets: [{
+      data, borderColor: css('--series-1'), backgroundColor: css('--series-1-wash'), fill: 'origin',
+      borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2,
+      pointHoverBorderColor: css('--surface-1'), pointHoverBackgroundColor: css('--series-1'),
+      stepped: state.spread ? false : 'before', spanGaps: false,
+    }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: { x: timeAxis(), ...baseScales('kWh used so far') },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => DateTime.fromMillis(items[0].raw.x, { zone: state.zone }).toFormat('ccc d LLL, HH:mm'),
+          label: item => fmt(item.raw.y) + ' kWh so far',
+        } },
+      },
+    },
+  });
+  return { head: ['Time', 'kWh so far'], rows: data.filter((_, i) => i % 4 === 3).map(p => [DateTime.fromMillis(p.x, { zone: state.zone }).toFormat('ccc d LLL HH:mm'), fmt(p.y)]) };
+}
+
+function renderHeatmap() {
+  const hours = buckets('1h');
+  const days = [];
+  for (const b of hours) {
+    const key = b.start.toISODate();
+    if (!days.length || days[days.length - 1].key !== key) days.push({ key, label: b.start.toFormat('ccc d LLL'), cells: [] });
+    days[days.length - 1].cells.push(b);
+  }
+  const ramp = css('--heat').split(',').map(s => s.trim());
+  const max = Math.max(0.01, ...hours.map(b => b.value || 0));
+  const color = v => v <= 0.005 ? null : ramp[Math.min(ramp.length - 1, Math.floor((v / max) * ramp.length))];
+
+  $('cTitle').textContent = 'Heatmap, kWh per hour';
+  $('cHint').textContent = 'One row per day, one square per hour. Darker = more energy. Spot the habits: mornings, evenings, weekends.';
+  const box = $('heatBox');
+  box.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.className = 'heat';
+  grid.style.gridTemplateColumns = 'max-content repeat(24, minmax(18px, 1fr))';
+  grid.appendChild(document.createElement('div'));
+  for (let h = 0; h < 24; h++) {
+    const c = document.createElement('div'); c.className = 'collabel'; c.textContent = h % 3 === 0 ? String(h).padStart(2, '0') : ''; grid.appendChild(c);
+  }
+  const tip = $('tip');
+  for (const d of days) {
+    const l = document.createElement('div'); l.className = 'rowlabel'; l.textContent = d.label; grid.appendChild(l);
+    // DST days have 23 or 25 hours: place each cell by its clock hour
+    const byHour = {};
+    for (const b of d.cells) byHour[b.start.hour] = (byHour[b.start.hour] || 0) + (b.value ?? NaN);
+    for (let h = 0; h < 24; h++) {
+      const v = byHour[h];
+      const c = document.createElement('div');
+      c.className = 'cell' + (v == null || Number.isNaN(v) ? ' nodata' : '');
+      if (v != null && !Number.isNaN(v) && color(v)) c.style.background = color(v);
+      const text = `${d.label}, ${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00 · ` + (v == null || Number.isNaN(v) ? 'no data' : fmt(v) + ' kWh');
+      c.setAttribute('aria-label', text);
+      c.onmousemove = e => { tip.textContent = text; tip.style.display = 'block'; tip.style.left = e.clientX + 12 + 'px'; tip.style.top = e.clientY + 12 + 'px'; };
+      c.onmouseleave = () => { tip.style.display = 'none'; };
+      grid.appendChild(c);
+    }
+  }
+  box.appendChild(grid);
+  const legend = document.createElement('div');
+  legend.className = 'heat-legend';
+  legend.innerHTML = '<span>0</span><span class="sw" style="background:var(--surface-2)"></span>' +
+    ramp.map(c => `<span class="sw" style="background:${c}"></span>`).join('') + `<span>${fmt(max)} kWh/hour</span>` +
+    '<span style="margin-left:12px" class="sw" style=""></span>';
+  legend.lastChild.style.outline = '1px dashed var(--grid)';
+  legend.insertAdjacentHTML('beforeend', '<span>no data</span>');
+  box.appendChild(legend);
+  return { head: ['Hour', 'kWh'], rows: hours.map(b => [b.start.toFormat('ccc d LLL HH:mm'), fmt(b.value)]) };
+}
+
+// ---- smart schedule simulation --------------------------------------------
+// Same energy per day, reheated in that day's cheapest quarter-hours before "ready by".
+// Returns null for days without complete readings and prices.
+function simulateDay(dayStart) {
+  const dayEnd = dayStart.plus({ days: 1 });
+  if (dayStart.toMillis() < FIRST || dayEnd.toMillis() > LAST) return null;
+  const slots = [];
+  for (let d = dayStart; d < dayEnd; d = d.plus({ minutes: 15 })) {
+    const t = d.toMillis(), n = d.plus({ minutes: 15 }).toMillis();
+    slots.push({ start: d, t, end: n, kwh: used(t, n, state.spread), price: priceAt(t) });
+  }
+  if (slots.some(x => x.kwh == null || x.price == null)) return null;
+  const t0 = measuredTemp(dayStart.toMillis()), t1 = measuredTemp(dayEnd.toMillis());
+  const asKwh = t => t == null ? null : kwhPerDegree() * (t - TANK_COLD_C);
+  return { dayStart, slots, measured: t0 != null && t1 != null,
+           ...planHeating(slots, dayStart, -Infinity, false, asKwh(t0), t0 != null && t1 != null ? asKwh(t1) : null) };
+}
+
+// Tank model: the tank stores heat between "Lowest temperature" and full ("Highest temperature"). Usual use
+// (slot.kwh: hot water drawn plus standby losses) drains it. Heating is bought only in the
+// cheapest earlier quarter-hours that keep the tank within those limits and full by "Full tank
+// by", so the boiler stays off at high prices and small draws don't trigger reheating.
+// Fills slot.sim (energy bought) and slot.temp (estimated tank temperature at the end of the slot).
+// startFull: the tank is full at the first slot (planning from now, after normal operation).
+function planHeating(slots, dayStart, earliest, startFull = false, startKwh = null, endKwh = null) {
+  const n = slots.length, full = tankKwh(), low = tankLowKwh();
+  const cap = state.simPower / 4;               // kWh per quarter-hour at full heater power
+  const readyMs = state.simReady == null ? null : dayStart.set({ hour: state.simReady }).toMillis();
+  const energy = slots.reduce((a, x) => a + x.kwh, 0);
+  const prices = slots.map(x => x.price);
+  if (Math.max(...prices) - Math.min(...prices) < 1e-6) {
+    // Same price all day: storing heat earlier only adds losses, so keep the usual heating
+    slots.forEach(x => { x.heat = x.kwh; x.sim = x.kwh; x.temp = null; });
+    const cost = slots.reduce((a, x) => a + x.kwh * x.price / 1000, 0);
+    return { energy, simEnergy: energy, actualCost: cost, simCost: cost, moved: 0, fits: true, minTemp: null, flatPrice: true };
+  }
+
+  // Each day starts where the previous one ended: full at "full tank by", minus the use after it
+  const afterReady = readyMs == null ? 0 : slots.filter(x => x.t >= readyMs).reduce((a, x) => a + x.kwh, 0);
+  const cycleStart = readyMs == null ? (low + full) / 2 : Math.min(full, Math.max(low, full - afterReady));
+  const startLevel = startKwh != null ? Math.min(full, Math.max(0, startKwh)) : startFull ? full : cycleStart;
+
+  const endLevel = endKwh != null ? Math.min(full, Math.max(low, endKwh)) : cycleStart;
+
+  // Equal prices: exchanges take the earlier slot (one block per hour); tariffs the later one (heat just in time)
+  const better = isHousehold() ? (a, b) => a <= b : (a, b) => a < b;
+  const level = new Array(n);  // heat in the tank at the end of each slot
+  const run = () => {
+    slots.forEach(x => { x.heat = 0; });
+    const recompute = from => { for (let j = from; j < n; j++) level[j] = (j ? level[j - 1] : startLevel) + slots[j].heat - slots[j].use; };
+    recompute(0);
+    let fits = true;
+    for (let i = 0; i < n; i++) {
+      let need = low;
+      if (readyMs != null && slots[i].end === readyMs) need = full;
+      if (i === n - 1) need = Math.max(need, endLevel);  // leave the tank as the next day expects it
+      let deficit = need - level[i];
+      while (deficit > 1e-9) {
+        // Cheapest slot up to now that can still heat without overfilling the tank afterwards
+        let best = -1, room = 0;
+        for (let k = 0; k <= i; k++) {
+          const x = slots[k];
+          if (x.t < earliest || x.heat >= cap - 1e-9) continue;
+          let r = cap - x.heat;
+          for (let j = k; j <= i && r > 1e-9; j++) r = Math.min(r, full - level[j]);
+          if (r > 1e-9 && (best < 0 || better(x.price, slots[best].price))) { best = k; room = r; }
+        }
+        if (best < 0) { fits = false; break; }
+        const add = Math.min(room, deficit);
+        slots[best].heat += add;
+        deficit -= add;
+        recompute(best);
+      }
+    }
+    return fits;
+  };
+  // A hotter tank loses heat faster. The usual use already covers losses at the usual temperature,
+  // so the plan adds (or saves) the difference; levels depend on the plan, hence a few passes.
+  const tau = (60 - AMBIENT_C) / Math.max(0.05, state.simCool), tRef = lossRefTemp();
+  slots.forEach(x => { x.use = x.kwh; });
+  let fits = true;
+  for (let pass = 0; pass < 3; pass++) {
+    fits = run();
+    slots.forEach((x, j) => { x.use = Math.max(0, x.kwh + kwhPerDegree() * (tankTemp(level[j]) - tRef) * 0.25 / tau); });
+  }
+  fits = run();
+  slots.forEach((x, j) => { x.sim = x.heat; x.temp = tankTemp(level[j]); });
+
+  const actualCost = slots.reduce((a, x) => a + x.kwh * x.price / 1000, 0);
+  const simCost = slots.reduce((a, x) => a + x.sim * x.price / 1000, 0);
+  const simEnergy = slots.reduce((a, x) => a + x.sim, 0);
+  const moved = slots.reduce((a, x) => a + Math.max(0, x.kwh - x.sim), 0);
+  const minTemp = Math.min(...slots.map(x => x.temp));
+  return { energy, simEnergy, actualCost, simCost, moved, fits, minTemp };
+}
+
+// Model assumptions next to what the tank sensor measured
+function sensorCheckTile(tile) {
+  const cal = sensorCalibration();
+  if (!cal || cal.setpoint == null) return '';
+  const modelRate = state.simPower / kwhPerDegree();
+  const parts = ['thermostat ' + fmt(cal.setpoint, 1) + ' °C (model ' + fmt(state.simHigh, 0) + ')'];
+  if (cal.heatRate != null) parts.push('heats ' + fmt(cal.heatRate, 0) + ' °C/h (model ' + fmt(modelRate, 0) + ', ≈ ' +
+    fmt(cal.heatRate * kwhPerDegree(), 1) + ' kW for ' + fmt(state.simLitres, 0) + ' L)');
+  const vErr = virtualError();
+  if (vErr != null) parts.push('virtual sensor (from energy only) off by ' + fmt(vErr, 1) + ' °C on average');
+  if (cal.coolAt60 != null) parts.push('cools ' + fmt(cal.coolAt60, 1) + ' °C/h at 60 °C (model ' + fmt(state.simCool, 1) + ')');
+  return tile('Sensor check', 'Measured vs model', parts.join(' · '), true);
+}
+
+function renderSim() {
+  const { start, end } = rangeBounds();
+  const days = [];
+  for (let d = start; d < end; d = d.plus({ days: 1 })) days.push(simulateDay(d));
+  const ok = days.filter(Boolean);
+
+  $('cTitle').textContent = 'Smart schedule simulation';
+  $('cHint').textContent = 'What if the boiler stayed off at high prices and heated the tank only in cheap quarter-hours? ' +
+    'The water may cool down to the lowest temperature in between; small draws and standby losses no longer trigger heating. ' +
+    'Nothing is switched: this only replays your recorded days with ' + PRICE.name + ' prices.';
+
+  const sum = k => ok.reduce((a, r) => a + r[k], 0);
+  const actual = sum('actualCost'), smart = sum('simCost'), saved = actual - smart;
+  const tile = (label, value, note, wide) => `<div class="tile${wide ? ' wide' : ''}"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  const tight = ok.filter(r => !r.fits).length;
+  $('simSummary').innerHTML = !ok.length
+    ? tile('No complete days', '–', 'pick days with full readings and prices')
+    : tile('Actual cost', fmtMoney(actual), ok.length + ' full day' + (ok.length > 1 ? 's' : '')) +
+      tile('Smart schedule cost', fmtMoney(smart), 'incl. standby losses (' + fmt(state.simCool, 1) + ' °C/h at 60 °C)') +
+      tile('Saved', fmtMoney(saved), actual > 0 ? fmt(100 * saved / actual, 0) + '% less' : '') +
+      (state.market === 'tou' ? tile('Single tariff, usual timing', fmtMoney(sum('energy') * state.tariffFlat),
+        'same use at ' + fmt(state.tariffFlat) + ' lei/kWh') : '') +
+      tile('Energy moved', fmt(sum('moved'), 1) + ' kWh', tight ? tight + ' day(s) could not keep the tank warm enough' : 'to cheaper quarter-hours, ' + fmt(state.simLitres, 0) + ' L tank') +
+      sensorCheckTile(tile);
+  renderBusiness(ok.length ? saved / ok.length * 365 : null, ok.length ? sum('energy') / ok.length : null, tile);
+
+  if (ok.length && days.length <= 2) {
+    // One or two days: quarter-hour detail with the price on the right scale
+    const slots = ok.flatMap(r => r.slots);
+    renderSlotChart(slots, start.toMillis(), end.toMillis(), 'Actual heating', 'Smart schedule');
+    return { head: ['Quarter-hour', 'Actual kWh', 'Smart kWh', 'Price ' + priceUnit()],
+             rows: slots.map(x => [x.start.toFormat('ccc d LLL HH:mm'), fmt(x.kwh), fmt(x.sim), priceNum(x.price)]) };
+  }
+  return renderSimDays(days, start);
+}
+
+// Revenue and costs per boiler per year, and how many boilers cover the fixed costs.
+// Price shifting alone is small per boiler; the capacity payment stands for whoever pays for flexibility.
+function renderBusiness(savedPerYear, kwhPerDay, tile) {
+  const b = state, eur = v => '€' + fmt(v, 0);
+  const shift = savedPerYear == null ? 0 : PRICE.currency === 'EUR' ? savedPerYear : savedPerYear / b.bizRate;
+  const capacity = b.bizKw * b.bizPay * b.bizMonths;
+  const income = shift + capacity, household = income * b.bizShare / 100;
+  const costs = b.bizHw / b.bizLife + b.bizComm * 12;
+  const margin = income - household - costs;
+  const fleet = margin > 0 ? Math.ceil(b.bizFixed / margin) : null;
+
+  $('bizHint').textContent = "A rough model of an aggregator's yearly income from one boiler like this one. " +
+    'Price shifting comes from the smart schedule above (' + PRICE.name + ' prices, scaled to a year); the capacity payment is ' +
+    'what a buyer of flexibility (grid operator, supplier, support scheme) would pay for the boiler being available. ' +
+    (PRICE.household ? 'With a household tariff the shifting saving belongs to the household, not to an aggregator. ' : '') +
+    (kwhPerDay != null ? 'This boiler uses ' + fmt(kwhPerDay, 1) + ' kWh a day, ' + fmt(kwhPerDay / 24, 2) + ' kW on average.' : '');
+  $('bizSummary').innerHTML =
+    tile('Price shifting', eur(shift), savedPerYear == null ? 'no complete days selected' : 'per year, from the days above') +
+    tile('Capacity payment', eur(capacity), fmt(b.bizKw, 1) + ' kW × €' + fmt(b.bizPay, 1) + ' × ' + fmt(b.bizMonths, 0) + ' months') +
+    tile('Paid to the household', eur(household), fmt(b.bizShare, 0) + '% of ' + eur(income)) +
+    tile('Device costs', eur(costs), 'controller over ' + fmt(b.bizLife, 0) + ' years + connectivity') +
+    tile('Margin per boiler', eur(margin), 'per year, before platform costs') +
+    tile('Boilers to break even', fleet ? fmt(fleet, 0) : '–',
+      fleet ? 'to cover ' + eur(b.bizFixed) + ' a year; ' + fmt(fleet * b.bizKw / 1000, 1) + ' MW flexible' : 'each boiler loses money with these inputs');
+}
+
+const legendOpts = () => ({ display: true, position: 'top', align: 'start',
+  labels: { color: css('--text-secondary'), boxWidth: 16, boxHeight: 8, sort: (a, b) => a.datasetIndex - b.datasetIndex } });
+
+// Tank temperature lines for the quarter-hour chart: measured (solid) and the model's (dashed)
+function tankLines(slots, rangeStart, rangeEnd) {
+  const lines = [];
+  const measured = [];
+  TT.forEach((t, i) => { if (t >= rangeStart && t <= rangeEnd) measured.push({ x: t, y: TV[i] }); });
+  if (measured.length) lines.push({ type: 'line', label: 'Tank, measured °C (outer scale)', order: 0, yAxisID: 'y3', data: measured,
+    borderColor: css('--series-4'), backgroundColor: css('--series-4'), borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, spanGaps: 15 * 60000 });
+  const model = slots.filter(x => x.temp != null).map(x => ({ x: x.end, y: x.temp }));
+  if (model.length) lines.push({ type: 'line', label: 'Tank, ' + (slots.some(x => x.t > Date.now()) ? 'plan' : 'smart schedule') + ' (model) °C', order: 0, yAxisID: 'y3', data: model,
+    borderColor: css('--series-4'), backgroundColor: css('--series-4'), borderWidth: 2, borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0 });
+  return lines;
+}
+// The °C scale used when the tank temperature shares a chart with energy (and price)
+const tempAxis = () => ({ position: 'right', title: { display: true, text: 'Tank, °C', color: css('--text-secondary') },
+  grid: { drawOnChartArea: false }, border: { display: false }, ticks: { color: css('--text-muted') },
+  suggestedMin: 20, suggestedMax: Math.max(70, state.simHigh + 5) });
+
+// Quarter-hour bars (actual or usual vs planned heating) with the price on the right scale
+function renderSlotChart(slots, rangeStart, rangeEnd, usualName, planName, P) {
+  const bar = (label, key, color, order) => ({
+    label, order, data: slots.map(x => ({ x: x.t + 7.5 * 60000, y: x[key], s: x })),
+    backgroundColor: css(color), borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: 'start',
+    barPercentage: 0.9, categoryPercentage: 0.9, maxBarThickness: 24,
+  });
+  chart = new Chart($('chart'), {
+    type: 'bar',
+    data: { datasets: [
+      bar(usualName + ', kWh per 15 min', 'kwh', '--series-1', 2),
+      bar(planName + ', kWh per 15 min', 'sim', '--series-3', 1),
+      { type: 'line', label: priceLabel(P || PRICE) + ', ' + priceUnit(P || PRICE) + ' (right scale)', order: 0, yAxisID: 'y2',
+        data: pricePoints(rangeStart, rangeEnd, P), borderColor: css('--series-2'), backgroundColor: css('--series-2'),
+        borderWidth: 2, stepped: 'after', pointRadius: 0, pointHoverRadius: 0 },
+      ...tankLines(slots, rangeStart, rangeEnd),
+      ...(slots.some(x => x.t > Date.now()) ? [] : [virtualDataset(rangeStart, rangeEnd)].filter(Boolean)),
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis(), min: rangeStart, max: rangeEnd },
+        y: { ...baseScales('kWh per 15 min').y, grace: '10%', afterFit: a => { a.width = Y_AXIS_WIDTH; } },
+        y2: { position: 'right', title: { display: true, text: 'Price, ' + priceUnit(P || PRICE), color: css('--text-secondary') },
+              grid: { drawOnChartArea: false }, border: { display: false }, ticks: { color: css('--text-muted') } },
+        y3: tempAxis(),
+      },
+      plugins: {
+        legend: legendOpts(),
+        tooltip: { ...tooltipStyle(), displayColors: true, filter: item => item.dataset.type !== 'line', callbacks: {
+          title: items => { const x = items[0].raw.s; return x.start.toFormat('ccc d LLL, HH:mm') + '–' + x.start.plus({ minutes: 15 }).toFormat('HH:mm'); },
+          label: item => (item.datasetIndex === 0 ? usualName : planName) + ' ' + fmt(item.raw.y) + ' kWh',
+          footer: items => {
+            const x = items[0].raw.s;
+            const measured = measuredTemp(x.t + 15 * 60000);
+            return ['Price ' + fmtPrice(x.price, P || PRICE)]
+              .concat(x.temp == null ? [] : ['Tank ≈ ' + fmt(x.temp, 0) + ' °C (model)'])
+              .concat(measured == null ? [] : ['Tank ' + fmt(measured, 1) + ' °C (measured)']);
+          },
+        } },
+      },
+    },
+  });
+}
+
+// Longer ranges: cost per day, actual vs smart schedule
+function renderSimDays(days, start) {
+  const labels = days.map((r, i) => start.plus({ days: i }).toFormat('ccc d LLL'));
+  chart = new Chart($('chart'), {
+    type: 'bar',
+    data: { labels, datasets: [
+      { label: 'Actual cost, ' + moneySymbol(), data: days.map(r => r && r.actualCost), backgroundColor: css('--series-1'),
+        borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: 'start', maxBarThickness: 24 },
+      { label: 'Smart schedule cost, ' + moneySymbol(), data: days.map(r => r && r.simCost), backgroundColor: css('--series-3'),
+        borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: 'start', maxBarThickness: 24 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { grid: { display: false }, border: { color: css('--axis') }, ticks: { color: css('--text-muted'), maxRotation: 0, autoSkipPadding: 12 } },
+        ...baseScales(moneySymbol() + ' per day (energy only)'),
+      },
+      plugins: {
+        legend: legendOpts(),
+        tooltip: { ...tooltipStyle(), displayColors: true, callbacks: {
+          label: item => (item.datasetIndex ? 'Smart ' : 'Actual ') + fmtMoney(item.raw),
+          footer: items => { const r = days[items[0].dataIndex]; return r ? fmt(r.energy, 1) + ' kWh used, ' + fmt(r.moved, 1) + ' kWh moved' : 'incomplete day'; },
+        } },
+      },
+    },
+  });
+  return { head: ['Day', 'kWh', 'Actual ' + moneySymbol(), 'Smart ' + moneySymbol(), 'Saved ' + moneySymbol()],
+           rows: days.map((r, i) => r ? [labels[i], fmt(r.energy, 1), fmtMoney(r.actualCost), fmtMoney(r.simCost), fmtMoney(r.actualCost - r.simCost)]
+                                      : [labels[i], '–', '–', '–', 'incomplete day']) };
+}
+
+// ---- tomorrow's plan ---------------------------------------------------------
+// Day-ahead prices for tomorrow (or the rest of today until they are published) combined with
+// the usual quarter-hour use from the last full days of readings. Nothing is switched.
+let planData = null, planLoading = false;
+const PLAN_HISTORY_DAYS = 7, PLAN_MAX_AGE_MS = 10 * 60000;
+
+async function loadPlan() {
+  planLoading = true;
+  const zone = state.zone;
+  try {
+    const today = DateTime.now().setZone(zone).startOf('day');
+    const last = BOUNDS.last ? DateTime.fromMillis(BOUNDS.last, { zone }).startOf('day') : today;
+    const readingsUrl = new URL(READINGS_URL, window.location.origin);
+    readingsUrl.searchParams.set('start_date', last.minus({ days: PLAN_HISTORY_DAYS }).toISODate());
+    readingsUrl.searchParams.set('end_date', last.toISODate());
+    const [readings, prices, temps] = await Promise.all([
+      apiJson(readingsUrl),
+      fetchPrices(today.toISODate(), today.plus({ days: 1 }).toISODate()),
+      fetchTemperatures(today.toISODate(), today.toISODate()),
+    ]);
+    planData = { zone, tariffKey: tariffKey(), loadedAt: Date.now(), today, readings: readings.readings, prices: prices.prices,
+                 info: priceInfo(prices), latestTemp: temps.latest };
+  } finally {
+    planLoading = false;
+  }
+}
+
+// Average kWh per quarter-hour of the day (by clock time) over the full days in `readings`
+function usualProfile(readings, zone) {
+  const t = readings.map(r => r[0]), v = readings.map(r => r[1]);
+  if (t.length < 2) return null;
+  const at = ms => v[lastIndexAtOrBefore(t, ms)];
+  const sums = new Array(96).fill(0), counts = new Array(96).fill(0);
+  let days = 0;
+  for (let d = DateTime.fromMillis(t[0], { zone }).startOf('day').plus({ days: 1 });
+       d.plus({ days: 1 }).toMillis() <= t[t.length - 1]; d = d.plus({ days: 1 })) {
+    for (let q = d; q < d.plus({ days: 1 }); q = q.plus({ minutes: 15 })) {
+      const a = q.toMillis(), i = q.hour * 4 + Math.floor(q.minute / 15);
+      sums[i] += Math.max(0, at(a + 15 * 60000) - at(a));
+      counts[i]++;
+    }
+    days++;
+  }
+  return days ? { perSlot: sums.map((x, i) => counts[i] ? x / counts[i] : 0), days } : null;
+}
+
+function renderPlan() {
+  $('cTitle').textContent = "Tomorrow's plan";
+  const tile = (label, value, note, wide) =>
+    `<div class="tile${wide ? ' wide' : ''}"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  const empty = { head: [], rows: [] };
+
+  if (!planData || planData.zone !== state.zone || planData.tariffKey !== tariffKey() || Date.now() - planData.loadedAt > PLAN_MAX_AGE_MS) {
+    if (!planLoading) loadPlan().then(() => { if (state.view === 'plan') render(); });
+    $('cHint').textContent = 'Loading prices and your usual use…';
+    $('simSummary').innerHTML = '';
+    return empty;
+  }
+
+  const zone = state.zone;
+  const P = { t: planData.prices.map(p => p[0]), v: planData.prices.map(p => p[1]), m: planData.prices.map(p => p[2]),
+              ...planData.info };
+  const priceIn = ms => {
+    const i = P.t.length ? lastIndexAtOrBefore(P.t, ms) : -1;
+    return i < 0 || ms >= P.t[i] + P.m[i] * 60000 ? null : P.v[i];
+  };
+  const profile = usualProfile(planData.readings, zone);
+  if (!profile) {
+    $('cHint').textContent = 'Not enough readings yet: the plan needs at least one full day of boiler data.';
+    $('simSummary').innerHTML = '';
+    return empty;
+  }
+  const daySlots = day => {
+    const out = [];
+    for (let d = day; d < day.plus({ days: 1 }); d = d.plus({ minutes: 15 })) {
+      const t = d.toMillis();
+      out.push({ start: d, t, end: t + 15 * 60000, kwh: profile.perSlot[d.hour * 4 + Math.floor(d.minute / 15)], price: priceIn(t) });
+    }
+    return out;
+  };
+
+  // Tomorrow if the exchange has published it, otherwise the rest of today
+  let day = planData.today.plus({ days: 1 }), slots = daySlots(day), earliest = -Infinity, isTomorrow = true;
+  if (slots.some(x => x.price == null)) {
+    const now = Date.now();
+    day = planData.today; earliest = now; isTomorrow = false;
+    slots = daySlots(day).filter(x => x.end > now);
+  }
+  if (!slots.length || slots.some(x => x.price == null)) {
+    $('cHint').textContent = 'No ' + P.operator + ' prices available yet for today or tomorrow. Tomorrow\'s prices usually appear around midday.';
+    $('simSummary').innerHTML = '';
+    return empty;
+  }
+
+  // Planning from now: start from the measured tank temperature if the sensor reported in the last hour
+  const lt = planData.latestTemp;
+  const tempAge = lt ? Date.now() - lt[0] : Infinity;
+  const startKwh = !isTomorrow && tempAge <= 60 * 60000 ? kwhPerDegree() * (lt[1] - TANK_COLD_C) : null;
+  const r = planHeating(slots, day, earliest, !isTomorrow, startKwh);
+  const tankNow = !lt ? tile('Tank now', '–', 'no temperature sensor data')
+    : tile('Tank now', fmt(lt[1], 1) + ' °C', (tempAge <= 60 * 60000 ? 'measured ' : 'last reading ') +
+        DateTime.fromMillis(lt[0], { zone }).toRelative() + (startKwh == null && !isTomorrow ? '; plan assumes a full tank' : ''));
+  // Planned pre-heating = what the plan adds on top of use beyond a full tank
+  // Household day/night: list the night windows; daytime top-ups are left to the thermostat
+  const cheapest = Math.min(...slots.map(x => x.price));
+  const listed = x => state.market !== 'tou' || x.price <= cheapest + 1e-6;
+  const topUp = slots.filter(x => !listed(x)).reduce((a, x) => a + x.sim, 0);
+  const windows = [];
+  for (const x of slots) {
+    const extra = x.sim;
+    if (extra <= 1e-6 || !listed(x)) continue;
+    // Windows at most a quarter-hour apart are merged, so the list is practical to follow by hand
+    const w = windows[windows.length - 1];
+    if (w && x.t - w.end <= 15 * 60000) { w.end = x.end; w.kwh += extra; } else windows.push({ start: x.t, end: x.end, kwh: extra });
+  }
+  const hm = ms => DateTime.fromMillis(ms, { zone }).toFormat('HH:mm');
+  const dayName = day.toFormat('cccc d LLL');
+  const saved = r.actualCost - r.simCost;
+
+  $('cHint').textContent = (isTomorrow
+    ? `Plan for ${dayName} with ${P.name} prices. `
+    : `${P.operator} publishes tomorrow's prices around midday; until then this plans the rest of today (${dayName}). `) +
+    'Nothing is switched: turn the boiler on yourself in these windows.';
+  $('simSummary').innerHTML =
+    (r.flatPrice
+      ? tile('When to heat · ' + dayName, 'Any time', 'The price is the same all day, so there is nothing to gain by shifting: leave the boiler on its thermostat.', true)
+      : tile('When to heat · ' + dayName,
+         state.market === 'tou'
+           ? (windows.length ? 'Night tariff, 23:00–07:00' : 'No night heating needed')
+           : windows.length ? windows.map(w => hm(w.start) + '–' + hm(w.end)).join(', ') : 'No extra heating needed',
+         (state.market === 'tou'
+           ? 'Leave the boiler on during the night tariff so the tank is full by 07:00' +
+             (topUp > 0.05 ? '; during the day keep it off and let it top up only when the water gets too cool (about ' + fmt(topUp, 1) + ' kWh)' : ' and keep it off during the day')
+           : 'Switch the boiler on in these windows (its thermostat heats until the tank is full) and off the rest of the time') +
+         (r.fits ? '' : ' (the heater cannot keep up: raise the power or the tank size)') +
+         '. The water cools to about ' + fmt(r.minTemp, 0) + ' °C at its lowest.', true)) +
+    tankNow +
+    tile('Usual use', fmt(r.energy, 1) + ' kWh', (isTomorrow ? '' : 'rest of today, ') + 'average of ' + profile.days + ' recent full day' + (profile.days > 1 ? 's' : '')) +
+    tile('Cost, usual timing', fmtMoney(r.actualCost, P), 'with this day\'s ' + P.name + ' prices') +
+    tile('Cost with plan', fmtMoney(r.simCost, P), 'incl. standby losses') +
+    tile('Saving', fmtMoney(saved, P), r.actualCost > 0 ? fmt(100 * saved / r.actualCost, 0) + '% less' : '') +
+    (state.market === 'tou' ? tile('Single tariff, usual timing', fmtMoney(r.energy * state.tariffFlat, P),
+      'same use at ' + fmt(state.tariffFlat) + ' lei/kWh') : '');
+
+  renderSlotChart(slots, slots[0].t, day.plus({ days: 1 }).toMillis(), 'Usual heating', 'Planned heating', P);
+  return { head: ['Quarter-hour', 'Usual kWh', 'Planned kWh', 'Price ' + priceUnit(P)],
+           rows: slots.map(x => [x.start.toFormat('ccc d LLL HH:mm'), fmt(x.kwh), fmt(x.sim), priceNum(x.price, P || PRICE)]) };
+}
+
+function renderProfile() {
+  const days = [];
+  for (const b of buckets('1h')) {
+    const key = b.start.toISODate();
+    if (!days.length || days[days.length - 1].key !== key) days.push({ key, label: b.start.toFormat('ccc d LLL'), byHour: {} });
+    days[days.length - 1].byHour[b.start.hour] = b.value;
+  }
+  const full = days.filter(d => Array.from({ length: 24 }, (_, h) => d.byHour[h]).every(v => v != null));
+  const labels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0') + ':00');
+  const avg = labels.map((_, h) => full.length ? full.reduce((s, d) => s + d.byHour[h], 0) / full.length : null);
+
+  $('cTitle').textContent = 'Typical day, kWh per hour';
+  $('cHint').textContent = full.length
+    ? `Average of ${full.length} full day${full.length > 1 ? 's' : ''} (blue) over each single day (grey). Widen the date range to include more days.`
+    : 'No complete days in this range — widen the date range.';
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: { labels, datasets: [
+      ...full.map(d => ({
+        label: d.label, data: labels.map((_, h) => d.byHour[h]), borderColor: css('--muted-line'),
+        borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, tension: 0.25, isDay: true, toggleKey: 'Each day',
+      })),
+      {
+        label: 'Average', data: avg, borderColor: css('--series-1'), backgroundColor: css('--series-1-wash'),
+        fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2,
+        pointHoverBorderColor: css('--surface-1'), pointHoverBackgroundColor: css('--series-1'), tension: 0.25,
+      },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { grid: { display: false }, border: { color: css('--axis') }, ticks: { color: css('--text-muted'), maxRotation: 0, autoSkipPadding: 16 } },
+        ...baseScales('kWh per hour'),
+      },
+      plugins: {
+        legend: { display: true, position: 'top', align: 'start',
+          labels: { color: css('--text-secondary'), boxWidth: 16, boxHeight: 2,
+            generateLabels: () => [
+              { text: 'Average', fillStyle: css('--series-1'), strokeStyle: css('--series-1'), lineWidth: 0 },
+              { text: 'Each day', fillStyle: css('--muted-line'), strokeStyle: css('--muted-line'), lineWidth: 0 },
+            ] },
+          onClick: () => {} },
+        tooltip: { ...tooltipStyle(), filter: item => !item.dataset.isDay, callbacks: {
+          title: items => items[0].label + '–' + String((items[0].dataIndex + 1) % 24).padStart(2, '0') + ':00',
+          label: item => 'Average ' + fmt(item.raw) + ' kWh',
+        } },
+      },
+    },
+  });
+  return { head: ['Hour', 'Average kWh'], rows: labels.map((l, h) => [l, fmt(avg[h])]) };
+}
+
+// ---- heating runs ------------------------------------------------------------
+// While the heater is on, the meter adds 0.1 kWh every few minutes. Steps closer together than
+// RUN_BREAK_MS belong to one heating run. A single step bigger than LATE_STEP_KWH means the meter
+// held its reports back and sent them at once: that run's real time is unknown ("late").
+const RUN_BREAK_MS = 15 * 60000, LATE_STEP_KWH = 0.25;
+function heatingRuns(t, v, a, b) {
+  const runs = [];
+  let cur = null;
+  const close = () => {
+    if (!cur) return;
+    // The first step's energy was used before it showed: start one step earlier
+    const kw = cur.steps > 2 ? (cur.kwh - cur.firstKwh) / ((cur.last - cur.first) / 3600000) : state.simPower;
+    const start = cur.first - cur.firstKwh / Math.min(5, Math.max(0.3, kw)) * 3600000;
+    runs.push({ start, end: cur.last, kwh: cur.kwh, late: false });
+    cur = null;
+  };
+  for (let i = 1; i < t.length; i++) {
+    const dv = v[i] - v[i - 1];
+    if (dv < 0.005) continue;
+    if (t[i] - t[i - 1] > GAP_MS) { close(); continue; }  // energy from a data outage: time unknown
+    if (dv > LATE_STEP_KWH) {
+      close();
+      runs.push({ start: t[i] - dv / state.simPower * 3600000, end: t[i], kwh: dv, late: true });
+      continue;
+    }
+    if (cur && t[i] - cur.last <= RUN_BREAK_MS) { cur.kwh += dv; cur.last = t[i]; cur.steps++; }
+    else { close(); cur = { first: t[i], last: t[i], kwh: dv, firstKwh: dv, steps: 1 }; }
+  }
+  close();
+  return runs.filter(r => r.end > a && r.start < b);
+}
+// Hovering inside a run's block picks that run; elsewhere the nearest point (tank temperature)
+Chart.Interaction.modes.runOrNearest = (c, e, opts, useFinal) => {
+  const x = c.scales.x;
+  for (let di = 0; di < c.data.datasets.length; di++) {
+    const ds = c.data.datasets[di];
+    if (!ds.isRun || !c.isDatasetVisible(di)) continue;
+    const idx = ds.data.findIndex((p, i) => i % 4 === 1 &&
+      e.x >= x.getPixelForValue(p.run.start) - 4 && e.x <= x.getPixelForValue(p.run.end) + 4);
+    if (idx >= 0) return [{ datasetIndex: di, index: idx, element: c.getDatasetMeta(di).data[idx] }];
+  }
+  return Chart.Interaction.modes.nearest(c, e, { axis: 'x', intersect: false }, useFinal);
+};
+const runKw = r => r.kwh / Math.max(1 / 60, (r.end - r.start) / 3600000);
+// Highest tank temperature from just before a run ends to 20 minutes after (the sensor lags)
+function tempPeak(tt, tv, from, to) {
+  let m = null;
+  for (let i = tt.length ? lastIndexAtOrBefore(tt, from) : 0; i < tt.length && tt[i] <= to; i++)
+    if (tt[i] >= from) m = Math.max(m ?? -Infinity, tv[i]);
+  return m;
+}
+function tempNear(tt, tv, t) {
+  const i = tt.length ? lastIndexAtOrBefore(tt, t + 10 * 60000) : -1;
+  return i < 0 || Math.abs(tt[i] - t) > 10 * 60000 ? null : tv[i];
+}
+const hhmm = t => DateTime.fromMillis(t, { zone: state.zone }).toFormat('HH:mm');
+const durText = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; };
+const withAlpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
+// Blocks for a line dataset: up at the run's start, flat at its average power, down at its end
+const runBlocks = runs => runs.flatMap(r => {
+  const kw = runKw(r);
+  return [{ x: r.start, y: 0, run: r }, { x: r.start, y: kw, run: r }, { x: r.end, y: kw, run: r }, { x: r.end, y: 0, run: r }];
+});
+
+function renderCycles() {
+  const { start, end } = rangeBounds();
+  const a = start.toMillis(), b = end.toMillis();
+  const runs = heatingRuns(T, V, a, b);
+  runs.forEach(r => {
+    r.t0 = tempNear(TT, TV, r.start);
+    r.t1 = tempPeak(TT, TV, r.end - 5 * 60000, r.end + 20 * 60000);
+    const p = priceAt((r.start + r.end) / 2);
+    r.cost = p == null ? null : r.kwh * p / 1000;
+  });
+  const normal = runs.filter(r => !r.late), late = runs.filter(r => r.late);
+
+  $('cTitle').textContent = 'Heating runs';
+  $('cHint').textContent = 'Each block is one heating run: its width is how long the heater was on, its height the average power, ' +
+    'the number above it the kWh. The orange line is the tank temperature.' +
+    (late.length ? ' Dashed blocks: the meter reported late, so their real time is unknown.' : '');
+
+  // Summary
+  const covered = Math.max(0, Math.min(b, LAST) - Math.max(a, FIRST)) / 86400000;
+  const kwh = normal.reduce((s, r) => s + r.kwh, 0), onMs = normal.reduce((s, r) => s + r.end - r.start, 0);
+  const cooling = [];
+  for (let i = 1; i < normal.length; i++) {
+    const p = normal[i - 1], n = normal[i], hours = (n.start - p.end) / 3600000;
+    if (hours >= 2 && p.t1 != null && n.t0 != null && p.t1 > n.t0) cooling.push((p.t1 - n.t0) / hours);
+  }
+  cooling.sort((x, y) => x - y);
+  const tile = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  $('simSummary').innerHTML = [
+    tile('Heating runs', normal.length, covered >= 1 ? fmt(normal.length / covered, 1) + ' per day' : 'in this range'),
+    tile('Average run', normal.length ? fmt(kwh / normal.length, 2) + ' kWh' : '–', normal.length ? durText(onMs / normal.length) + ' long' : ''),
+    tile('Heater on', durText(onMs), covered >= 1 ? durText(onMs / covered) + ' per day' : 'in this range'),
+    tile('Tank drop between runs', cooling.length ? fmt(cooling[Math.floor(cooling.length / 2)], 1) + ' °C/h' : '–',
+      cooling.length ? 'typical over ' + cooling.length + ' pause' + (cooling.length > 1 ? 's' : '') + ' of 2 h or more; includes hot water used' : 'needs pauses of 2 h or more'),
+    ...(late.length ? [tile('Late meter reports', late.length, fmt(late.reduce((s, r) => s + r.kwh, 0), 1) + ' kWh, time unknown')] : []),
+  ].join('');
+
+  const lines = r => [
+    r.late ? 'Reported late at ' + hhmm(r.end) + ', real time unknown'
+           : DateTime.fromMillis(r.start, { zone: state.zone }).toFormat('ccc d LLL, HH:mm') + '–' + hhmm(r.end) + ' (' + durText(r.end - r.start) + ')',
+    fmt(r.kwh) + ' kWh' + (r.late ? '' : ', about ' + fmt(runKw(r), 1) + ' kW'),
+    r.t0 != null && r.t1 != null && !r.late ? 'Tank ' + fmt(r.t0, 1) + ' → ' + fmt(r.t1, 1) + ' °C' : null,
+    r.cost != null ? fmtMoney(r.cost) + ' ' + atPrices() : null,
+  ].filter(Boolean);
+
+  const series1 = css('--series-1');
+  const datasets = [
+    { type: 'line', label: 'Heating, average kW', isRun: true, data: runBlocks(normal), borderColor: series1, backgroundColor: withAlpha(series1, 0.35),
+      fill: 'origin', borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, tension: 0 },
+  ];
+  if (late.length) datasets.push({ type: 'line', label: 'Late meter report', toggleKey: 'Late reports', isRun: true, data: runBlocks(late),
+    borderColor: series1, backgroundColor: withAlpha(series1, 0.12), borderDash: [4, 3], fill: 'origin', borderWidth: 1.5,
+    pointRadius: 0, pointHoverRadius: 0 });
+  const temps = [];
+  TT.forEach((t, i) => { if (t >= a && t < b) temps.push({ x: t, y: TV[i] }); });
+  if (temps.length) datasets.push({ type: 'line', label: 'Tank temperature, °C (right scale)', yAxisID: 'y2', data: temps,
+    borderColor: css('--series-4'), backgroundColor: css('--series-4'), borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3,
+    spanGaps: 15 * 60000 });
+
+  const runLabels = {
+    id: 'runLabels',
+    afterDatasetsDraw(c) {
+      if (!c.isDatasetVisible(0)) return;
+      const x = c.scales.x, y = c.scales.y, ctx = c.ctx, area = c.chartArea;
+      ctx.save();
+      ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = css('--text-secondary'); ctx.textAlign = 'center';
+      for (const r of normal) {
+        const x0 = x.getPixelForValue(r.start), x1 = x.getPixelForValue(r.end), mid = (x0 + x1) / 2;
+        if (x1 - x0 < 22 || mid < area.left || mid > area.right) continue;
+        ctx.fillText(fmt(r.kwh, 1), mid, y.getPixelForValue(runKw(r)) - 4);
+      }
+      ctx.restore();
+    },
+  };
+  const maxKw = Math.max(state.simPower, ...runs.map(runKw));
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'runOrNearest', intersect: false },
+      scales: {
+        x: { ...timeAxis(), min: a, max: b },
+        ...baseScales('Heater power, kW'),
+        y2: { position: 'right', title: { display: true, text: 'Tank, °C', color: css('--text-secondary') },
+              grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted') },
+              suggestedMin: 20, suggestedMax: 70 },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: () => '',
+          label: item => item.dataset.yAxisID === 'y2'
+            ? hhmm(item.raw.x) + '  tank ' + fmt(item.raw.y, 1) + ' °C'
+            : lines(item.raw.run),
+        } },
+      },
+    },
+    plugins: [gapShade, runLabels],
+  });
+  chart.options.scales.y.suggestedMax = Math.ceil(maxKw * 1.25 * 2) / 2;
+  chart.update('none');
+
+  return { head: ['Start', 'End', 'Length', 'kWh', 'Avg kW', 'Tank °C', 'Cost'], rows: runs.map(r => [
+    r.late ? '(late report)' : DateTime.fromMillis(r.start, { zone: state.zone }).toFormat('ccc d LLL HH:mm'),
+    hhmm(r.end), r.late ? '–' : durText(r.end - r.start), fmt(r.kwh), r.late ? '–' : fmt(runKw(r), 1),
+    r.t0 != null && r.t1 != null && !r.late ? fmt(r.t0, 1) + ' → ' + fmt(r.t1, 1) : '–', fmtMoney(r.cost)]) };
+}
+
+// ---- virtual hot-water meter -------------------------------------------------------
+// Litres of hot water taken from the tank, worked out from the energy meter and the tank sensor.
+// Over any stretch of time: heat from the heater = heat lost through the tank wall
+//   + change in heat stored in the tank + heat carried away by hot water (replaced by cold mains water).
+// Heat loss uses the "Cooling at 60 °C" setting; stored heat uses the tank size and the sensor.
+// 1 litre warmed by 1 °C = 4.186 kJ = 1.163 Wh.
+const WH_PER_LITRE_K = 1.163, SHOWER_C = 40, SHOWER_L_PER_MIN = 8;
+function avgTemp(tt, tv, a, b) {
+  let sum = 0, n = 0;
+  for (let i = tt.length ? lastIndexAtOrBefore(tt, a) : 0; i < tt.length && tt[i] < b; i++) if (tt[i] >= a) { sum += tv[i]; n++; }
+  return n ? sum / n : null;
+}
+// One entry per interval between `edges` (ms): null where energy or temperature is missing
+function waterUse(energyAt, tt, tv, edges) {
+  const C = kwhPerDegree(), lossPerHour = state.simCool / (60 - AMBIENT_C), cold = state.coldWater;
+  const out = [];
+  let carry = 0;  // a sensor that lags makes one interval look negative and the next too high: net them out
+  for (let k = 0; k + 1 < edges.length; k++) {
+    const a = edges[k], b = edges[k + 1];
+    const e0 = energyAt(a), e1 = energyAt(b), t0 = tempNear(tt, tv, a), t1 = tempNear(tt, tv, b);
+    if (e0 == null || e1 == null || t0 == null || t1 == null) { out.push(null); carry = 0; continue; }
+    const mean = avgTemp(tt, tv, a, b) ?? (t0 + t1) / 2;
+    const heater = Math.max(0, e1 - e0);
+    const loss = C * lossPerHour * Math.max(0, mean - AMBIENT_C) * (b - a) / 3600000;
+    const stored = C * (t1 - t0);
+    let kwh = heater - loss - stored + carry;
+    if (kwh < 0) { carry = Math.max(kwh, -0.5); kwh = 0; } else carry = 0;
+    const hot = Math.max(t0, mean);
+    out.push({ a, b, heater, loss, kwh, hot,
+      litres: kwh * 1000 / (WH_PER_LITRE_K * Math.max(10, hot - cold)),
+      shower: kwh * 1000 / (WH_PER_LITRE_K * Math.max(10, SHOWER_C - cold)) });
+  }
+  return out;
+}
+const sumOf = (rows, k) => rows.reduce((s, r) => s + (r ? r[k] : 0), 0);
+
+function renderWater() {
+  const unit = effectiveUnit();
+  const { start, end } = rangeBounds();
+  const edges = [];
+  for (let d = start; d <= end; d = d.plus(STEP[unit])) edges.push(d.toMillis());
+  const rows = waterUse(t => meterAt(t, state.spread), TT, TV, edges);
+  const ok = rows.filter(Boolean);
+
+  $('cTitle').textContent = 'Hot water used, litres per ' + (unit === '1d' ? 'day' : 'hour') + ' (estimated)';
+  $('cHint').textContent = 'Worked out from the energy meter: the heat the heater put in, minus what the tank lost through its wall ' +
+    'and the change in the tank temperature, is the heat that left with hot water. Litres taken from the tank at its temperature; ' +
+    'for a shower at 40 °C you get more, because it is mixed with cold water. An estimate: it depends on the tank size and cooling set below.';
+
+  // Summary
+  const litres = sumOf(ok, 'litres'), shower = sumOf(ok, 'shower'), heater = sumOf(ok, 'heater'), loss = sumOf(ok, 'loss');
+  const full = [];
+  for (let d = start; d < end; d = d.plus({ days: 1 })) {
+    const day = waterUse(t => meterAt(t, state.spread), TT, TV, [d.toMillis(), d.plus({ days: 1 }).toMillis()])[0];
+    if (day && !hasGap(d.toMillis(), d.plus({ days: 1 }).toMillis())) full.push(day.litres);
+  }
+  const peak = ok.reduce((m, r) => (!m || r.litres > m.litres ? r : m), null);
+  const tile = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  $('simSummary').innerHTML = [
+    tile('Hot water in this range', ok.length ? fmt(litres, 0) + ' L' : '–',
+      ok.length ? '≈ ' + fmt(shower, 0) + ' L at 40 °C, like ' + durText(shower / SHOWER_L_PER_MIN * 60000) + ' of showering' : 'needs energy and tank readings'),
+    tile('Per day', full.length ? fmt(full.reduce((x, y) => x + y, 0) / full.length, 0) + ' L' : '–', full.length ? 'average of ' + full.length + ' full day' + (full.length > 1 ? 's' : '') : 'full days only'),
+    tile('Busiest ' + (unit === '1d' ? 'day' : 'hour'), peak && peak.litres > 0 ? fmt(peak.litres, 0) + ' L' : '–',
+      peak && peak.litres > 0 ? DateTime.fromMillis(peak.a, { zone: state.zone }).toFormat(unit === '1d' ? 'ccc d LLL' : 'ccc d LLL, HH:mm') : ''),
+    tile('Heat lost by the tank', heater > 0 ? fmt(Math.min(100, loss / heater * 100), 0) + '%' : '–',
+      heater > 0 ? 'of the ' + fmt(heater, 1) + ' kWh the heater used (' + fmt(loss, 1) + ' kWh)' : ''),
+  ].join('');
+
+  const data = rows.map((r, i) => ({ x: edges[i], y: r ? r.litres : null, r }));
+  chart = new Chart($('chart'), {
+    type: 'bar',
+    data: { datasets: [{ label: 'Hot water, litres', data, backgroundColor: css('--series-3'), borderRadius: 2,
+      barPercentage: 0.9, categoryPercentage: 1 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      scales: { x: { ...timeAxis(unit === '1d' ? 'day' : null), offset: true, min: start.toMillis(), max: end.minus(STEP[unit]).toMillis() },
+                ...baseScales('Litres from the tank') },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => { const r = items[0].raw; return DateTime.fromMillis(r.x, { zone: state.zone }).toFormat(unit === '1d' ? 'ccc d LLL' : 'ccc d LLL, HH:mm') +
+            (unit === '1d' ? '' : '–' + hhmm(r.x + 3600000)); },
+          label: item => { const r = item.raw.r; return r ? [
+            fmt(r.litres, 0) + ' L from the tank at about ' + fmt(r.hot, 0) + ' °C',
+            '≈ ' + fmt(r.shower, 0) + ' L at 40 °C',
+            'Heater ' + fmt(r.heater) + ' kWh, tank wall loss ' + fmt(r.loss) + ' kWh',
+          ] : 'no data'; },
+        } },
+      },
+    },
+    plugins: [gapShade],
+  });
+  return { head: [unit === '1d' ? 'Day' : 'Hour', 'Litres', 'At 40 °C', 'Heater kWh', 'Loss kWh'], rows: rows.map((r, i) => [
+    DateTime.fromMillis(edges[i], { zone: state.zone }).toFormat(unit === '1d' ? 'ccc d LLL' : 'ccc d LLL HH:mm'),
+    r ? fmt(r.litres, 0) : '–', r ? fmt(r.shower, 0) : '–', r ? fmt(r.heater) : '–', r ? fmt(r.loss) : '–']) };
+}
+
+// ---- optimiser ------------------------------------------------------------------------------
+// Replays the last 60 days through a tank model with different controllers and compares them:
+// the boiler as it runs now (thermostat always on), the rules as written, and the same rules tuned.
+// Single tariff: every kWh costs the same, so saving means losing less heat through the tank wall
+// (a cooler tank between uses) and keeping heating out of the grid's peak hours.
+const OPT_DAYS = 60, OPT_WARMUP = 7, SLOTS = 96, SLOT_H = 0.25;
+let optData = null, optLoading = false, optCache = null, optCharts = [];
+
+// "7-10, 18-22" -> 96 quarter-hour flags (1 = peak); "22-6" wraps past midnight
+function peakMask(text) {
+  const mask = new Uint8Array(SLOTS);
+  for (const part of String(text).split(',')) {
+    const m = part.trim().match(/^(\d{1,2})(?::(\d\d))?\s*[-–]\s*(\d{1,2})(?::(\d\d))?$/);
+    if (!m) continue;
+    const a = Math.min(96, +m[1] * 4 + Math.floor((+m[2] || 0) / 15)), b = Math.min(96, +m[3] * 4 + Math.floor((+m[4] || 0) / 15));
+    for (let s = a % SLOTS, end = b % SLOTS; s !== end; s = (s + 1) % SLOTS) mask[s] = 1;  // "18-24" ends at midnight
+  }
+  return mask;
+}
+
+// The controller as it would run on the device: plain numbers, no clock or screen. Every quarter-hour the
+// device calls step() with the slot of the day (0-95), whether today/tomorrow are weekend days, the tank
+// temperature now and a quarter-hour ago; it returns the kWh to heat in this quarter-hour (switch on until
+// that much is in, or the thermostat cuts out). At midnight it calls learn() with the day's hot-water use.
+//   p.litres, p.powerKw, p.tauH (cooling time constant, h), p.ambient: the tank
+//   p.tMin: hot water at least; p.margin: extra °C kept above it; p.tMax: the boiler's own thermostat, set by hand
+//     (the controller only switches the power: it never heats above what the household set)
+//   p.peak: 96 flags; p.k: safety (expected use + k x its spread); p.alpha: learning speed
+//   p.fastDrop: °C per quarter-hour that counts as falling fast
+//   p.emergency: 'any' = heat on every fast drop; 'needed' = only if the water would run out within 30 min
+//   p.preheat: be at the thermostat's temperature when each peak starts; p.peakFloor: in peak hours keep at least this
+//   p.peakMode: 'strict' = off in peak hours (but for emergencies); 'shortfall' = in peak hours, heat only the
+//     amount the forecast says is missing to get through the rest of the peak above tMin + margin
+function makeController(p) {
+  const C = p.litres * 4.186 / 3600, cap = p.powerKw * SLOT_H, floorT = p.tMin + p.margin;
+  const mean = [new Float64Array(SLOTS).fill(p.prior), new Float64Array(SLOTS).fill(p.prior)];
+  const vari = [new Float64Array(SLOTS).fill(p.prior * p.prior), new Float64Array(SLOTS).fill(p.prior * p.prior)];
+  const loss = T => C * Math.max(0, T - p.ambient) / p.tauH * SLOT_H;
+  // Expected use + k x spread, kept ready per quarter-hour (recomputed when it learns)
+  const pred = [new Float64Array(SLOTS), new Float64Array(SLOTS)];
+  const refresh = () => { for (const w of [0, 1]) for (let s = 0; s < SLOTS; s++) pred[w][s] = mean[w][s] + p.k * Math.sqrt(vari[w][s]); };
+  refresh();
+  const predict = (we, s) => pred[we][s];
+  const req = new Float64Array(SLOTS + 1);
+  return {
+    p, mean, vari, predict, req,
+    // Exponentially weighted mean and variance of the heat drawn in each quarter-hour, weekdays and weekends apart
+    learn(we, draws) {
+      for (let s = 0; s < SLOTS; s++) {
+        const d = draws[s] - mean[we][s];
+        mean[we][s] += p.alpha * d;
+        vari[we][s] = (1 - p.alpha) * (vari[we][s] + p.alpha * d * d);
+      }
+      refresh();
+    },
+    step(s, we, weNext, T, prevT, legionellaDue) {
+      // 1. Too cold, or falling fast (someone is using a lot of hot water): heat now, even in peak hours
+      const drop = prevT == null ? 0 : prevT - T;
+      if (T < p.tMin) return { heat: cap, why: 'cold' };
+      if (drop >= p.fastDrop && (p.emergency === 'any' || T - 2 * drop < floorT)) return { heat: cap, why: 'fast' };
+      // 2. Temperature needed at the start of each coming quarter-hour so that, heating only outside peak hours,
+      //    the tank never falls below tMin + margin over the next 24 h (worked backwards from tomorrow)
+      let legK = -1;
+      if (legionellaDue) for (let k = 1; k < SLOTS; k++) if (p.peak[(s + k) % SLOTS] && !p.peak[(s + k - 1) % SLOTS]) { legK = k; break; }
+      req[SLOTS] = floorT;
+      for (let k = SLOTS - 1; k >= 1; k--) {
+        const j = s + k, slot = j < SLOTS ? j : j - SLOTS, w = j < SLOTS ? we : weNext;
+        let need = req[k + 1] + (pred[w][slot] + loss(req[k + 1])) / C;
+        if (!p.peak[slot]) need -= cap / C;                    // this quarter-hour can heat
+        let fl = k === legK ? Math.max(floorT, legionellaT(p.tMax)) : floorT;
+        if (p.preheat && p.peak[slot] && !p.peak[slot ? slot - 1 : SLOTS - 1]) fl = Math.max(fl, p.tMax - 0.5);  // full when the peak starts
+        req[k] = Math.max(fl, need);
+      }
+      // 3. Peak hours: off. Otherwise heat only what is needed to be on track for the next quarter-hour: as late as possible
+      const end = T - (predict(we, s) + loss(T)) / C;
+      if (p.peak[s]) {
+        if (p.peakFloor && end < p.peakFloor) return { heat: Math.min(cap, (p.peakFloor + 1 - end) * C), why: 'floor' };
+        if (p.peakMode !== 'shortfall') return { heat: 0, why: 'peak' };
+        const short = Math.min(cap, Math.max(0, (req[1] - end) * C));   // the plan can't heat later in this peak
+        return { heat: short, why: short > 0 ? 'topup' : 'peak' };
+      }
+      const heat = Math.min(cap, Math.max(0, (req[1] - end) * C));
+      return { heat, why: heat > 0 ? (legK > 0 && req[1] >= legionellaT(p.tMax) ? 'legionella' : p.preheat && req[1] >= p.tMax - 1 ? 'preheat' : 'ahead') : 'off' };
+    },
+  };
+}
+// Legionella: the tank must reach 60 °C, or as hot as the hand-set thermostat allows (the sensor reads it lower)
+const legionellaT = tMax => Math.min(60, tMax - 0.5);
+// Pre-heat to max, simple (no learning): thermostat as now outside peak hours, full heat in the hour before
+// each peak; in peak hours off, unless the tank falls fast or below p.peakFloor
+function makePreheatSimple(p) {
+  let on = false;
+  const cap = p.powerKw * SLOT_H;
+  return { p, learn() {}, step(s, we, weNext, T, prevT) {
+    const drop = prevT == null ? 0 : prevT - T;
+    if (p.peak[s]) {
+      on = false;
+      if (drop >= p.fastDrop) return { heat: cap, why: 'fast' };
+      if (T < p.peakFloor) return { heat: cap, why: 'floor' };
+      return { heat: 0, why: 'peak' };
+    }
+    let soon = false;
+    for (let k = 1; k <= 4; k++) if (p.peak[(s + k) % SLOTS]) soon = true;
+    if (soon && T < p.tMax - 0.5) return { heat: cap, why: 'preheat' };
+    if (T <= p.tMax - p.hyst) on = true; else if (T >= p.tMax - 0.2) on = false;
+    return { heat: on ? cap : 0, why: on ? 'thermostat' : 'off' };
+  } };
+}
+// The boiler as it runs now: its thermostat keeps the tank at the set temperature all the time
+function makeThermostat(p) {
+  let on = false;
+  return { p, learn() {}, step(s, we, weNext, T) {
+    if (T <= p.setpoint - p.hyst) on = true; else if (T >= p.setpoint - 0.2) on = false;
+    return { heat: on ? p.powerKw * SLOT_H : 0, why: on ? 'thermostat' : 'off' };
+  } };
+}
+
+// Hot water drawn per quarter-hour, from the meter and the tank sensor (hourly, as the sensor lags; shared over its 4 quarters)
+function optHistory(tauH) {
+  const zone = state.zone, C = kwhPerDegree(), today = DateTime.now().setZone(zone).startOf('day');
+  const days = [];
+  for (let d = today.minus({ days: OPT_DAYS }); d < today; d = d.plus({ days: 1 })) {
+    const a = d.toMillis(), b = d.plus({ days: 1 }).toMillis();
+    const day = { date: d, ms: d.toMillis(), we: d.weekday >= 6 ? 1 : 0, weNext: d.plus({ days: 1 }).weekday >= 6 ? 1 : 0, draws: null, meter: null };
+    days.push(day);
+    if (a < FIRST || b > LAST || hasGap(a, b)) continue;
+    const draws = new Float64Array(SLOTS);
+    let carry = 0, ok = true, lossSum = 0;
+    for (let h = 0; h < 24 && ok; h++) {
+      const h0 = d.plus({ hours: h }).toMillis(), h1 = d.plus({ hours: h + 1 }).toMillis();
+      const e0 = meterAt(h0, false), e1 = meterAt(h1, false), t0 = tempNear(TT, TV, h0), t1 = tempNear(TT, TV, h1);
+      if (e0 == null || e1 == null || t0 == null || t1 == null) { ok = false; break; }
+      const mean = avgTemp(TT, TV, h0, h1) ?? (t0 + t1) / 2;
+      const l = C * Math.max(0, mean - AMBIENT_C) / tauH;
+      lossSum += l;
+      let kwh = Math.max(0, e1 - e0) - l - C * (t1 - t0) + carry;
+      if (kwh < 0) { carry = Math.max(kwh, -0.5); kwh = 0; } else carry = 0;
+      for (let q = 0; q < 4; q++) draws[h * 4 + q] = kwh / 4;
+    }
+    if (!ok) continue;
+    // Hours whose sensor lagged were cut at zero, which adds up too high: scale the day to its exact energy balance
+    day.meter = Math.max(0, meterAt(b, false) - meterAt(a, false));
+    day.start = tempNear(TT, TV, a);
+    const total = Math.max(0, day.meter - lossSum - C * (tempNear(TT, TV, b) - day.start));
+    const shaped = draws.reduce((x, y) => x + y, 0);
+    for (let q = 0; q < SLOTS; q++) draws[q] = shaped > 0 ? draws[q] * total / shaped : total / SLOTS;
+    day.draws = draws;
+    day.measured = Float64Array.from({ length: SLOTS }, (_, q) => tempNear(TT, TV, a + q * 15 * 60000) ?? NaN);
+    day.temps = [];
+    for (let i = lastIndexAtOrBefore(TT, a); i >= 0 && i < TT.length && TT[i] < b; i++) if (TT[i] >= a) day.temps.push({ x: TT[i], y: TV[i] });
+  }
+  return days;
+}
+
+// Runs one controller over the history. Days before OPT_WARMUP only teach it; the rest are scored.
+function optSimulate(days, ctrl, m, keepTrace) {
+  const C = kwhPerDegree(), cap = m.powerKw * SLOT_H, loss = T => C * Math.max(0, T - AMBIENT_C) / m.tauH * SLOT_H;
+  const r = { energy: 0, peak: 0, drawn: 0, short: 0, minT: Infinity, emergencies: 0, legionella: 0, days: 0, meter: 0, sumT: 0, n: 0, perDay: [], trace: {} };
+  let T = null, prevT = null, slotNo = 0, last60 = 0, wasEmergency = false, seen = 0;
+  for (const day of days) {
+    if (!day.draws) { T = null; prevT = null; r.perDay.push(null); continue; }
+    if (T == null) { T = day.start ?? m.tMax; prevT = null; }
+    const scored = seen++ >= OPT_WARMUP, trace = keepTrace ? [] : null;
+    let dayE = 0;
+    for (let s = 0; s < SLOTS; s++, slotNo++) {
+      const due = m.legionella && slotNo - last60 > 7 * SLOTS;
+      const d = ctrl.step(s, day.we, day.weNext, T, prevT, due);
+      const draw = day.draws[s], l = loss(T);
+      const limit = ctrl.p.setpoint ?? m.tMax;   // the boiler's own thermostat cuts out here
+      const heat = Math.max(0, Math.min(d.heat, cap, C * (limit - T) + draw + l));
+      const next = Math.max(state.coldWater, T + (heat - draw - l) / C);
+      if (scored) {
+        dayE += heat;
+        if (m.peak[s]) r.peak += heat;
+        r.drawn += draw;
+        if ((T + next) / 2 < m.tMin) r.short += draw;
+        r.minT = Math.min(r.minT, next);
+        r.sumT += T; r.n++;
+        const emergency = (d.why === 'cold' || d.why === 'fast' || d.why === 'floor') && heat > 0;
+        if (d.why === 'topup' && heat > 0) r.topup = (r.topup || 0) + heat;
+        if (emergency && !wasEmergency) r.emergencies++;
+        wasEmergency = emergency;
+        if (d.why === 'legionella' && heat > 0) r.legionella += heat;
+      }
+      if (trace) trace.push({ x: day.ms + s * 15 * 60000, T, heat, why: d.why, draw });
+      prevT = T; T = next;
+      if (T >= legionellaT(m.tMax)) last60 = slotNo;
+    }
+    ctrl.learn(day.we, day.draws);
+    if (scored) { r.energy += dayE; r.days++; r.meter += day.meter; }
+    r.perDay.push(scored ? dayE : null);
+    if (trace) r.trace[day.date.toISODate()] = trace;
+  }
+  r.available = r.drawn > 0 ? 1 - r.short / r.drawn : 1;
+  return r;
+}
+
+async function loadOpt() {
+  optLoading = true;
+  const today = DateTime.now().setZone(state.zone).startOf('day');
+  const from = today.minus({ days: OPT_DAYS + 1 }).toISODate(), to = today.toISODate();
+  const url = new URL(READINGS_URL, window.location.origin);
+  url.searchParams.set('start_date', from);
+  url.searchParams.set('end_date', to);
+  try {
+    const [data, tempData] = await Promise.all([apiJson(url), fetchTemperatures(from, to)]);
+    optData = { at: Date.now(), day: to, ds: makeDataset(data, { prices: [] }, tempData) };
+    optCache = null;
+  } finally { optLoading = false; }
+}
+
+function optResults() {
+  const key = [state.optPeaks, state.optMin, state.optPeakMin, state.optLegio, state.simLitres, state.simPower, state.simCool, state.coldWater].join('|');
+  if (optCache && optCache.key === key) return optCache;
+  optCache = withDataset(optData.ds, () => {
+    const cal = sensorCalibration();
+    const tauH = cal && cal.tauH ? cal.tauH : (60 - AMBIENT_C) / Math.max(0.05, state.simCool);
+    const days = optHistory(tauH);
+    const valid = days.filter(d => d.draws);
+    if (valid.length < OPT_WARMUP + 3) return { key, days, tooFew: true };
+    const avgDraw = valid.reduce((a, d) => a + d.draws.reduce((x, y) => x + y, 0), 0) / valid.length / SLOTS;
+    // The household sets the boiler's thermostat by hand (no mixing valve, children): that is the ceiling for every controller
+    const setpoint = cal && cal.full != null ? Math.round(cal.full) : cal && cal.setpoint != null ? Math.round(cal.setpoint) : state.simHigh;
+    const legionella = state.optLegio;
+    const m = { powerKw: state.simPower, tauH, tMin: state.optMin, tMax: setpoint, peak: peakMask(state.optPeaks), legionella };
+    const base = { litres: state.simLitres, powerKw: state.simPower, tauH, ambient: AMBIENT_C, tMin: state.optMin, tMax: setpoint,
+                   peak: m.peak, alpha: 0.15, prior: avgDraw };
+    const now = optSimulate(days, makeThermostat({ powerKw: state.simPower, setpoint, hyst: 6 }), { ...m, legionella: false }, true);
+    const asWritten = { ...base, margin: 3, k: 1, fastDrop: 3, emergency: 'any', peakMode: 'strict' };
+    const written = optSimulate(days, makeController(asWritten), m, true);
+    // Tuning: the least energy that keeps hot water as available as now (at least 99.5% of the hot water drawn)
+    const target = Math.min(now.available, 0.995) - 1e-9;
+    let best = null;
+    for (const peakMode of ['strict', 'shortfall']) for (const k of [0, 0.5, 1]) for (const margin of [0, 2, 4, 6]) for (const fastDrop of [2, 3, 4]) {
+      const prm = { ...base, margin, k, fastDrop, emergency: 'needed', peakMode };
+      const r = optSimulate(days, makeController(prm), m, false);
+      const okay = r.available >= target;
+      if (!best || (okay && !best.okay) || (okay === best.okay && (okay ? r.energy + 0.3 * r.peak < best.r.energy + 0.3 * best.r.peak : r.available > best.r.available)))
+        best = { prm, r, okay };
+    }
+    // The same score for what the tank sensor really showed on the scored days
+    let drawnM = 0, shortM = 0;
+    R_days: for (let i = 0, seen = 0; i < days.length; i++) {
+      const d = days[i];
+      if (!d.draws || seen++ < OPT_WARMUP) continue R_days;
+      for (let q = 0; q < SLOTS; q++) if (!isNaN(d.measured[q])) { drawnM += d.draws[q]; if (d.measured[q] < m.tMin) shortM += d.draws[q]; }
+    }
+    now.measuredAvailable = drawnM > 0 ? 1 - shortM / drawnM : null;
+    const tunedCtrl = makeController(best.prm);
+    const tuned = optSimulate(days, tunedCtrl, m, true);
+    // The household's idea: full before each peak, in peak hours keep at least optPeakMin and react to fast drops
+    const idea = optSimulate(days, makePreheatSimple({ powerKw: state.simPower, tMax: setpoint, hyst: 6, peak: m.peak, peakFloor: state.optPeakMin, fastDrop: 3 }), m, true);
+    const ideaL = optSimulate(days, makeController({ ...best.prm, preheat: true, peakFloor: state.optPeakMin, peakMode: 'strict', fastDrop: 3, emergency: 'any' }), m, true);
+    // Combined: full before each peak, then forecast top-ups in the peak (no fixed floor), tuned the same way
+    let bestC = null;
+    for (const k of [0, 0.5, 1]) for (const margin of [0, 2, 4, 6]) for (const fastDrop of [2, 3, 4]) {
+      const prm = { ...base, margin, k, fastDrop, emergency: 'needed', peakMode: 'shortfall', preheat: true };
+      const r = optSimulate(days, makeController(prm), m, false);
+      const okay = r.available >= target;
+      if (!bestC || (okay && !bestC.okay) || (okay === bestC.okay && (okay ? r.energy + 0.3 * r.peak < bestC.r.energy + 0.3 * bestC.r.peak : r.available > bestC.r.available)))
+        bestC = { prm, r, okay };
+    }
+    const combined = optSimulate(days, makeController(bestC.prm), m, true);
+    return { key, days, cal, tauH, setpoint, legionella, m, now, written, tuned, idea, ideaL, combined, combinedPrm: bestC.prm, tunedPrm: best.prm, tunedOk: best.okay, writtenPrm: asWritten, ctrl: tunedCtrl };
+  });
+  return optCache;
+}
+
+function renderOpt() {
+  $('cTitle').textContent = 'Optimiser: single tariff, no heating in peak hours';
+  optCharts.forEach(c => c.destroy()); optCharts = [];
+  const empty = { head: [], rows: [] };
+  const today = DateTime.now().setZone(state.zone).toISODate();
+  if (!optData || optData.day !== today) {
+    if (!optLoading) loadOpt().then(() => { if (state.view === 'opt') render(); }, () => { $('cHint').textContent = 'Could not load the last 60 days.'; });
+    $('cHint').textContent = 'Loading the last 60 days…';
+    $('optSummary').innerHTML = ''; $('optTable').innerHTML = '';
+    return empty;
+  }
+  const R = optResults();
+  $('optFixedNote').textContent = 'Tank ' + fmt(state.simLitres, 0) + ' L, heater ' + fmt(state.simPower, 1) + ' kW (More → Smart schedule), single tariff ' +
+    fmt(state.tariffFlat, 2) + ' lei/kWh (Settings). Highest temperature: the boiler’s own thermostat, set by hand' +
+    (R.setpoint != null ? ' (the tank settles at ≈ ' + R.setpoint + ' °C on the sensor when full)' : '') + '; the controller never heats above it.';
+  if (R.tooFew) {
+    $('cHint').textContent = 'Not enough complete days with both energy and tank readings in the last 60 days to learn from.';
+    $('optSummary').innerHTML = ''; $('optTable').innerHTML = '';
+    return empty;
+  }
+  const { now, written, tuned, m, setpoint } = R;
+  const rec = R.combined;  // recommended: full before peaks, forecast top-ups in peaks
+  const n = tuned.days, perDay = (r, k) => r[k] / r.days, lei = kwh => fmt(kwh * state.tariffFlat, 0) + ' lei';
+  $('cHint').textContent = 'The last ' + (n + OPT_WARMUP) + ' complete days of hot water use, replayed through a model of the tank with several ways of switching the boiler. ' +
+    'The first ' + OPT_WARMUP + ' days only teach the controller; the other ' + n + ' are scored. Hot water counts as available while the tank is at ' +
+    state.optMin + ' °C or more (the model mixes the tank, so a real tank, hot on top, does a little better). Nothing is switched.';
+
+  const tile = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  const saved = perDay(now, 'energy') - perDay(rec, 'energy');
+  $('optSummary').innerHTML = [
+    tile('Energy saved', fmt(saved, 2) + ' kWh/day', fmt(100 * saved / perDay(now, 'energy'), 0) + '% less than now · ≈ ' + lei(saved * MONTH_DAYS) + ' per month'),
+    tile('In peak hours', fmt(perDay(rec, 'peak'), 2) + ' kWh/day', 'now ' + fmt(perDay(now, 'peak'), 2) + ' kWh/day; what is left: top-ups and emergencies'),
+    tile('Hot water available', fmt(100 * rec.available, 1) + '%', 'of the hot water drawn; now ' + fmt(100 * now.available, 1) + '% in the model' +
+      (now.measuredAvailable != null ? ', ' + fmt(100 * now.measuredAvailable, 1) + '% by the real sensor' : '')),
+    tile('Tank on average', fmt(rec.sumT / rec.n, 0) + ' °C', 'now ' + fmt(now.sumT / now.n, 0) + ' °C: cooler means less heat lost'),
+  ].join('');
+
+  const rows = [
+    ['As now: thermostat on all day (full ≈ ' + setpoint + ' °C on the sensor)', now],
+    ['Your rules as written', written],
+    ['Your rules, tuned', tuned],
+    ['Pre-heat to ' + setpoint + ' °C before peaks, ≥ ' + state.optPeakMin + ' °C in peaks: simple', R.idea],
+    ['The same, with learning (just in time outside peaks)', R.ideaL],
+    ['Recommended: full before peaks, forecast top-ups in peaks', rec],
+  ];
+  $('optTable').innerHTML = '<thead><tr><th></th><th>kWh/day</th><th>vs now</th><th>In peak hours</th><th>Hot water available</th><th>Lowest</th><th>Emergency starts</th><th>Per month</th></tr></thead><tbody>' +
+    rows.map(([name, r], i) => `<tr${r === rec ? ' class="best"' : ''}><td>${name}</td><td>${fmt(perDay(r, 'energy'), 2)}</td>` +
+      `<td>${i ? (r.energy <= now.energy ? '−' : '+') + fmt(Math.abs(100 * (1 - r.energy / now.energy)), 0) + '%' : '–'}</td>` +
+      `<td>${fmt(perDay(r, 'peak'), 2)} kWh</td><td>${fmt(100 * r.available, 1)}%</td><td>${fmt(r.minT, 0)} °C</td>` +
+      `<td>${fmt(r.emergencies / r.days * 7, 1)} a week</td><td>${lei(perDay(r, 'energy') * MONTH_DAYS)}</td></tr>`).join('') +
+    `</tbody><caption style="caption-side:bottom;text-align:left;font-size:12px;color:var(--text-muted);padding-top:6px">Check: the meter recorded ` +
+    fmt(now.meter / now.days, 2) + ' kWh/day on these days; the model of the boiler as it runs now gives ' + fmt(perDay(now, 'energy'), 2) + ' kWh/day.' +
+    (R.tunedOk ? '' : ' No tuning kept hot water as available as now; the closest is shown.') + '</caption>';
+
+  // One day in detail
+  const dayKeys = Object.keys(tuned.trace).filter(k => tuned.perDay[R.days.findIndex(d => d.date.toISODate() === k)] != null);
+  const sel = $('optDay');
+  if (!dayKeys.includes(sel.value)) {
+    sel.innerHTML = dayKeys.slice().reverse().map(k => `<option value="${k}">${DateTime.fromISO(k).toFormat('ccc d LLL')}</option>`).join('');
+    sel.value = dayKeys[dayKeys.length - 1];
+  }
+  const shown = { tuned, idea: R.idea, ideaL: R.ideaL, combined: rec }[$('optShow').value] || rec;
+  const showName = $('optShow').selectedOptions[0].textContent;
+  const key = sel.value, tr = shown.trace[key], trNow = now.trace[key], day = R.days.find(d => d.date.toISODate() === key);
+  const C = kwhPerDegree();
+  const whyCount = w => tr.filter(x => x.why === w && x.heat > 0).length;
+  $('optDayHint').textContent = 'Shaded: peak hours. Bars: when “' + showName + '” heats (amber = small top-up in a peak the tank can’t cover alone, orange = emergency or keeping the peak minimum, purple = weekly full heat). ' +
+    'This day: ' + fmt(tr.reduce((a, x) => a + x.heat, 0), 1) + ' kWh against ' + fmt(trNow.reduce((a, x) => a + x.heat, 0), 1) + ' kWh now' +
+    (whyCount('fast') + whyCount('cold') + whyCount('floor') ? ', ' + (whyCount('fast') + whyCount('cold') + whyCount('floor')) + ' quarter-hour(s) of emergency heating' : '') + '.';
+  const peakShade = { id: 'peakShade', beforeDatasetsDraw(c) {
+    const x = c.scales.x, a = c.chartArea, ctx = c.ctx;
+    ctx.save(); ctx.fillStyle = css('--grid');
+    tr.forEach((p, s) => { if (m.peak[s]) { const x0 = x.getPixelForValue(p.x), x1 = x.getPixelForValue(p.x + 15 * 60000); ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top); } });
+    ctx.restore();
+  } };
+  const t0 = tr[0].x, t1 = t0 + 86400000;
+  optCharts.push(new Chart($('optDayChart'), {
+    data: { datasets: [
+      { type: 'line', label: showName, yAxisID: 'y', data: tr.map(p => ({ x: p.x, y: p.T })), borderColor: css('--series-3'), borderWidth: 2.5, pointRadius: 0, order: 1 },
+      { type: 'line', label: 'As now (model)', yAxisID: 'y', data: trNow.map(p => ({ x: p.x, y: p.T })), borderColor: css('--text-muted'), borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, order: 2 },
+      { type: 'line', label: 'Measured', yAxisID: 'y', data: day.temps, borderColor: css('--series-4'), borderWidth: 1, pointRadius: 0, order: 3 },
+      { type: 'line', label: 'Hot water at least', yAxisID: 'y', data: [{ x: t0, y: state.optMin }, { x: t1, y: state.optMin }], borderColor: css('--series-2'), borderWidth: 1, borderDash: [2, 3], pointRadius: 0, order: 4 },
+      { type: 'bar', label: 'Heating', yAxisID: 'y2', data: tr.map(p => ({ x: p.x + 7.5 * 60000, y: p.heat })), order: 5, barPercentage: 1, categoryPercentage: 0.9,
+        backgroundColor: tr.map(p => css(p.why === 'fast' || p.why === 'cold' || p.why === 'floor' ? '--series-2' : p.why === 'topup' ? '--series-4' : p.why === 'legionella' ? '--series-5' : '--series-1')) },
+      { type: 'bar', label: 'Hot water drawn', yAxisID: 'y2', data: tr.map(p => ({ x: p.x + 7.5 * 60000, y: -p.draw })), order: 6, barPercentage: 1, categoryPercentage: 0.9,
+        backgroundColor: withAlpha(css('--series-1'), 0.25) },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis('hour'), min: t0, max: t1, offset: false },
+        y: { suggestedMin: 30, suggestedMax: 70, title: { display: true, text: 'Tank, °C', color: css('--text-secondary') },
+             grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 6 } },
+        y2: { position: 'right', min: -0.6, max: 0.6, title: { display: true, text: 'kWh per 15 min (drawn below 0)', color: css('--text-secondary') },
+              grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 5, callback: v => fmt(Math.abs(v), 1) } },
+      },
+      plugins: {
+        legend: { display: true, position: 'bottom', labels: { boxWidth: 12, color: css('--text-secondary'), filter: i => i.text !== 'Hot water at least' } },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => hhmm(items[0].raw.x - (items[0].dataset.type === 'bar' ? 7.5 * 60000 : 0)),
+          label: item => item.dataset.type === 'bar' ? item.dataset.label + ' ' + fmt(Math.abs(item.raw.y), 2) + ' kWh' +
+              (item.datasetIndex === 4 ? ' (' + ({ ahead: 'ahead of use', fast: 'falling fast', cold: 'too cold', topup: 'peak top-up', floor: 'peak minimum', preheat: 'pre-heat before peak', thermostat: 'thermostat', legionella: 'weekly full heat' })[tr[item.dataIndex].why] + ')' : '')
+            : item.dataset.label + ' ' + fmt(item.raw.y, 1) + ' °C',
+        } },
+      },
+    },
+    plugins: [peakShade],
+  }));
+
+  // Energy per day
+  const scoredDays = R.days.map((d, i) => ({ d, a: now.perDay[i], b: rec.perDay[i] })).filter(x => x.a != null);
+  optCharts.push(new Chart($('optDaysChart'), {
+    type: 'bar',
+    data: { labels: scoredDays.map(x => x.d.date.toFormat('d LLL')), datasets: [
+      { label: 'As now', data: scoredDays.map(x => x.a), backgroundColor: css('--text-muted'), borderRadius: 2 },
+      { label: 'Recommended', data: scoredDays.map(x => x.b), backgroundColor: css('--series-3'), borderRadius: 2 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      scales: {
+        x: { grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), maxRotation: 0, autoSkipPadding: 8 } },
+        y: { beginAtZero: true, title: { display: true, text: 'kWh', color: css('--text-secondary') }, grid: { color: css('--grid') }, border: { display: false },
+             ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+      },
+      plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 12, color: css('--text-secondary') } },
+                 tooltip: { ...tooltipStyle(), callbacks: { label: item => item.dataset.label + ' ' + fmt(item.raw, 1) + ' kWh' } } },
+    },
+  }));
+
+  // Learned profile (hourly sums of the quarter-hour means)
+  const ctrl = R.ctrl, hours = [...Array(24).keys()];
+  const hourly = we => hours.map(h => [0, 1, 2, 3].reduce((a, q) => a + ctrl.mean[we][h * 4 + q], 0));
+  $('optProfileHint').textContent = 'Heat drawn with hot water, kWh per hour, as the controller expects it after these days (it keeps learning, ' +
+    'recent days count most). Peak use: weekdays around ' + String(hourly(0).indexOf(Math.max(...hourly(0)))).padStart(2, '0') + ':00, weekends around ' +
+    String(hourly(1).indexOf(Math.max(...hourly(1)))).padStart(2, '0') + ':00. It heats just before these, outside peak hours.';
+  optCharts.push(new Chart($('optProfileChart'), {
+    type: 'bar',
+    data: { labels: hours.map(h => String(h).padStart(2, '0')), datasets: [
+      { label: 'Weekdays', data: hourly(0), backgroundColor: css('--series-1'), borderRadius: 2 },
+      { label: 'Weekends', data: hourly(1), backgroundColor: css('--series-4'), borderRadius: 2 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      scales: {
+        x: { grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), maxRotation: 0 } },
+        y: { beginAtZero: true, title: { display: true, text: 'kWh per hour', color: css('--text-secondary') }, grid: { color: css('--grid') }, border: { display: false },
+             ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+      },
+      plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 12, color: css('--text-secondary') } },
+                 tooltip: { ...tooltipStyle(), callbacks: { title: items => items[0].label + ':00', label: item => item.dataset.label + ' ' + fmt(item.raw, 2) + ' kWh' } } },
+    },
+  }));
+
+  renderCtl(R);
+
+  // The recommended rules, as tuned
+  const P = R.combinedPrm;
+  $('optRules').innerHTML = [
+    `<b>Learn.</b> Every midnight, update the expected hot-water use of each quarter-hour of the day (weekdays and weekends apart): a running average that gives the last ~${Math.round(1 / P.alpha)} days most weight, plus how much it varies.`,
+    `<b>Plan.</b> Every quarter-hour, work backwards over the next 24 h: the temperature needed now so that, heating only outside peak hours (${state.optPeaks}), the tank never drops below ${P.tMin + P.margin} °C (${P.tMin} °C + ${P.margin} °C margin) while using the expected amount + ${P.k} × its spread. Never above the boiler's own thermostat (${P.tMax} °C as measured): it is set by hand and the controller only switches the power.`,
+    `<b>Heat late.</b> Outside peak hours, switch on only if the tank would otherwise fall behind that plan, and only for as long as needed. The heat goes in just before the expected use, so the tank sits cool, and loses little, the rest of the time.`,
+    ...(P.preheat ? [`<b>Full before each peak.</b> The plan also asks for the thermostat's temperature (${P.tMax} °C) at the start of every peak, so the tank goes into it with as much hot water as it can safely hold, heated in the last quarter-hours before.`] : []),
+    (P.peakMode === 'shortfall'
+      ? `<b>Peak hours: only top-ups.</b> The tank can't hold a whole peak's hot water at ${P.tMax} °C, so in peak hours heat only the amount the forecast says is missing to stay above ${P.tMin + P.margin} °C until the peak ends. `
+      : `<b>Peak hours: off</b>. `) + `Always, even in peak hours: below ${P.tMin} °C, or falling ${P.fastDrop} °C or more in a quarter-hour <i>and</i> about to run out within 30 minutes at that speed. Then heat at once, for one quarter-hour at a time, and check again.`,
+    R.legionella ? `<b>At least once a week, full</b> (${legionellaT(P.tMax)} °C on the sensor, the thermostat's own temperature) just before a peak: against legionella, which grows in water kept at 25–45 °C. The thermostat itself should stay at 60 °C or more; the pre-heat before each peak already does this every day.` : '<b>Weekly full heat is off</b>: with a tank kept below 50 °C, turn it on against legionella.',
+  ].map(x => '<li>' + x + '</li>').join('');
+  const exportPrm = { litres: P.litres, powerKw: P.powerKw, tauH: +P.tauH.toFixed(1), ambient: P.ambient, tMin: P.tMin, margin: P.margin, tMax: P.tMax,
+    peakHours: state.optPeaks, k: P.k, alpha: P.alpha, fastDrop: P.fastDrop, emergency: P.emergency, peakMode: P.peakMode, legionella: R.legionella,
+    learned: { weekday: [...ctrl.mean[0]].map(v => +v.toFixed(4)), weekdaySpread: [...ctrl.vari[0]].map(v => +Math.sqrt(v).toFixed(4)),
+               weekend: [...ctrl.mean[1]].map(v => +v.toFixed(4)), weekendSpread: [...ctrl.vari[1]].map(v => +Math.sqrt(v).toFixed(4)) } };
+  $('optJson').textContent = JSON.stringify(exportPrm);
+
+  return { head: ['Day', 'Meter kWh', 'As now kWh', 'Recommended kWh'],
+           rows: scoredDays.map(x => [x.d.date.toFormat('ccc d LLL'), fmt(x.d.meter, 2), fmt(x.a, 2), fmt(x.b, 2)]) };
+}
+// ---- watch-only log of the controller running on the server (management command boiler_controller) ----
+let ctlData = null, ctlLoading = false;
+const CTL_DAYS = 14, CTL_REASON = { cold: 'too cold', fast: 'falling fast', topup: 'peak top-up', preheat: 'pre-heat before peak',
+  ahead: 'ahead of use', legionella: 'weekly full heat', off: 'off', peak: 'peak hours: off', 'no-data': 'no tank reading: on as usual' };
+async function loadCtl() {
+  ctlLoading = true;
+  const today = DateTime.now().setZone(state.zone).startOf('day');
+  const url = new URL(CONTROLLER_URL, window.location.origin);
+  url.searchParams.set('start_date', today.minus({ days: CTL_DAYS }).toISODate());
+  url.searchParams.set('end_date', today.toISODate());
+  try { ctlData = { at: Date.now(), rows: (await apiJson(url)).decisions || [] }; }
+  catch (e) { ctlData = { at: Date.now(), rows: [] }; }
+  finally { ctlLoading = false; }
+}
+function renderCtl(R) {
+  if (!ctlData || Date.now() - ctlData.at > 5 * 60000) {
+    if (!ctlLoading) loadCtl().then(() => { if (state.view === 'opt') render(); });
+    if (!ctlData) { $('ctlHint').textContent = 'Loading the controller log…'; return; }
+  }
+  const zone = state.zone, rows = ctlData.rows;
+  if (!rows.length) {
+    $('ctlHint').textContent = 'No decisions logged yet. On the server: python manage.py boiler_controller --loop (or every quarter-hour from cron).';
+    $('ctlSummary').innerHTML = ''; $('ctlChartBox').hidden = true; $('ctlDay').hidden = true;
+    return;
+  }
+  $('ctlChartBox').hidden = false; $('ctlDay').hidden = false;
+  const dayOf = ms => DateTime.fromMillis(ms, { zone }).toISODate();
+  const days = [...new Set(rows.map(r => dayOf(r[0])))];
+  const sel = $('ctlDay');
+  // Each day labelled live, simulated (worked out afterwards from the recorded data) or both
+  const modes = k => new Set(rows.filter(r => dayOf(r[0]) === k).map(r => r[5]));
+  const dayLabel = k => { const m = modes(k); return DateTime.fromISO(k).toFormat('ccc d LLL') + ' · ' +
+    (m.has('watch') && m.has('replay') ? 'live + simulated' : m.has('watch') ? 'live' : 'simulated'); };
+  const chosen = days.includes(sel.value) ? sel.value : days[days.length - 1];
+  sel.innerHTML = days.slice().reverse().map(k => `<option value="${k}">${dayLabel(k)}</option>`).join('');
+  sel.value = chosen;
+  const t0 = DateTime.fromISO(sel.value, { zone }).toMillis(), t1 = DateTime.fromISO(sel.value, { zone }).plus({ days: 1 }).toMillis();
+  const dec = rows.filter(r => r[0] >= t0 && r[0] < t1);
+  const power = state.simPower;
+  // What really happened in each quarter-hour (meter) next to the decision
+  const pts = withDataset(optData.ds, () => dec.map(r => ({ t: r[0], want: r[1], why: r[2], peak: !!r[4], mode: r[5], real: used(r[0], r[0] + 15 * 60000, false) })));
+  const temps = withDataset(optData.ds, () => { const out = []; TT.forEach((t, i) => { if (t >= t0 && t < t1) out.push({ x: t, y: TV[i] }); }); return out; });
+  const on = pts.filter(p => p.want > 0.005), blocked = pts.filter(p => p.want <= 0.005 && p.real != null);
+  const sum = (a, f) => a.reduce((x, p) => x + (f(p) || 0), 0);
+  const realPeak = sum(pts.filter(p => p.peak), p => p.real), blockedPeak = sum(blocked.filter(p => p.peak), p => p.real);
+  const nLive = pts.filter(p => p.mode === 'watch').length, nSim = pts.length - nLive;
+  $('ctlHint').textContent = 'The controller in mqttClient/boiler_controller.py, fed the real tank sensor every quarter-hour. ' +
+    'Watch-only: it switches nothing, so the boiler below runs as usual and the controller sees the tank the thermostat keeps, not the one it would keep. ' +
+    'What to check: does it switch off when it should, and would it have let the boiler heat when hot water was really needed? ' +
+    (nSim ? 'SIMULATED: ' + (nLive ? nSim + ' of these quarter-hours were' : 'this day was') + ' worked out afterwards from the recorded data (replay), ' +
+      'not decided live (light, outlined bars). ' : '') +
+    (nLive ? 'LIVE: ' + nLive + ' quarter-hours decided at the time (solid bars), from data up to 15 min old.' : '');
+  const tile = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  $('ctlSummary').innerHTML = [
+    tile('Would be on', on.length + ' of ' + pts.length, 'quarter-hours; ' + on.filter(p => p.peak).length + ' of them in peak hours'),
+    tile('Real heating it would block', fmt(sum(blocked, p => p.real), 1) + ' kWh', fmt(blockedPeak, 1) + ' of the ' + fmt(realPeak, 1) + ' kWh heated in peak hours'),
+    tile('Emergencies', pts.filter(p => (p.why === 'cold' || p.why === 'fast') && p.want > 0).length + ' quarter-hours', 'too cold or falling fast'),
+    tile('No tank reading', pts.filter(p => p.why === 'no-data').length + ' quarter-hours', 'it leaves the boiler on as usual then'),
+  ].join('');
+  const reasonColor = w => css(w === 'cold' || w === 'fast' ? '--series-2' : w === 'topup' ? '--series-4' : w === 'legionella' ? '--series-5' : w === 'no-data' ? '--text-muted' : '--series-3');
+  const peakShade = { id: 'ctlPeakShade', beforeDatasetsDraw(c) {
+    const x = c.scales.x, a = c.chartArea, ctx = c.ctx;
+    ctx.save(); ctx.fillStyle = css('--grid');
+    pts.forEach(p => { if (p.peak) { const x0 = x.getPixelForValue(p.t), x1 = x.getPixelForValue(p.t + 15 * 60000); ctx.fillRect(x0, a.top, x1 - x0, a.bottom - a.top); } });
+    ctx.restore();
+  } };
+  optCharts.push(new Chart($('ctlChart'), {
+    data: { datasets: [
+      { type: 'line', label: 'Tank, measured', yAxisID: 'y', data: temps, borderColor: css('--series-4'), borderWidth: 1.5, pointRadius: 0, order: 1 },
+      { type: 'bar', label: 'Controller live: minutes on', yAxisID: 'y2', order: 2, barPercentage: 1, categoryPercentage: 0.9, grouped: false,
+        data: pts.map(p => ({ x: p.t + 7.5 * 60000, y: p.mode === 'watch' ? p.want / power * 60 : null })), backgroundColor: pts.map(p => reasonColor(p.why)) },
+      { type: 'bar', label: 'Controller simulated afterwards: minutes on', yAxisID: 'y2', order: 2, barPercentage: 1, categoryPercentage: 0.9, grouped: false,
+        data: pts.map(p => ({ x: p.t + 7.5 * 60000, y: p.mode !== 'watch' ? p.want / power * 60 : null })),
+        backgroundColor: pts.map(p => withAlpha(reasonColor(p.why), 0.35)), borderColor: pts.map(p => reasonColor(p.why)), borderWidth: 1 },
+      { type: 'bar', label: 'Boiler really heated: minutes', yAxisID: 'y2', data: pts.map(p => ({ x: p.t + 7.5 * 60000, y: p.real == null ? null : -Math.min(15, p.real / power * 60) })),
+        backgroundColor: withAlpha(css('--series-1'), 0.45), barPercentage: 1, categoryPercentage: 0.9, order: 3, grouped: false },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis('hour'), min: t0, max: t1, offset: false },
+        y: { suggestedMin: 20, suggestedMax: 65, title: { display: true, text: 'Tank, °C', color: css('--text-secondary') },
+             grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 6 } },
+        y2: { position: 'right', min: -15, max: 15, title: { display: true, text: 'Minutes on per 15 min (real heating below 0)', color: css('--text-secondary') },
+              grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), stepSize: 5, callback: v => Math.abs(v) } },
+      },
+      plugins: {
+        legend: { display: true, position: 'bottom', labels: { boxWidth: 12, color: css('--text-secondary') } },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => hhmm(items[0].raw.x - (items[0].dataset.type === 'bar' ? 7.5 * 60000 : 0)),
+          label: item => item.datasetIndex === 0 ? 'tank ' + fmt(item.raw.y, 1) + ' °C'
+            : item.datasetIndex <= 2 ? 'controller' + (item.datasetIndex === 2 ? ' (simulated afterwards)' : ' (live)') + ': ' + fmt(item.raw.y, 0) +
+              ' min on (' + (CTL_REASON[pts[item.dataIndex].why] || pts[item.dataIndex].why) + ')'
+            : 'boiler really heated ' + fmt(Math.abs(item.raw.y), 0) + ' min',
+        } },
+      },
+    },
+    plugins: [peakShade],
+  }));
+}
+$('optPeaks').onchange = e => { state.optPeaks = e.target.value; saveSettings(); render(); };
+$('optMin').onchange = e => { state.optMin = Math.min(60, Math.max(35, parseFloat(e.target.value) || 40)); e.target.value = state.optMin; saveSettings(); render(); };
+$('optLegio').onchange = e => { state.optLegio = e.target.checked; saveSettings(); render(); };
+$('optDay').onchange = () => render();
+$('ctlDay').onchange = () => render();
+$('optShow').onchange = () => render();
+$('optPeakMin').onchange = e => { state.optPeakMin = Math.min(60, Math.max(35, parseFloat(e.target.value) || 45)); e.target.value = state.optPeakMin; saveSettings(); render(); };
+$('optCopy').onclick = () => navigator.clipboard.writeText($('optJson').textContent).then(() => { $('optCopyNote').textContent = 'Copied.'; }, () => { $('optCopyNote').textContent = 'Copy failed: select the text below.'; });
+
+// ---- today panel ---------------------------------------------------------------
+// Independent of the range above: always today, refreshed every few minutes
+let todayChart = null, todaySeq = 0, lastToday = null;
+const TODAY_REFRESH_MS = 5 * 60000, USUAL_DAYS = 7;
+
+async function loadToday() {
+  const seq = ++todaySeq, zone = state.zone;
+  const today = DateTime.now().setZone(zone).startOf('day');
+  const url = new URL(READINGS_URL, window.location.origin);
+  url.searchParams.set('start_date', today.minus({ days: USUAL_DAYS }).toISODate());
+  url.searchParams.set('end_date', today.toISODate());
+  try {
+    const [data, priceData, tempData] = await Promise.all([
+      apiJson(url),
+      fetchPrices(today.toISODate(), today.toISODate()),
+      fetchTemperatures(today.toISODate(), today.toISODate()),
+    ]);
+    if (seq !== todaySeq) return;
+    lastToday = {
+      zone, today,
+      t: data.readings.map(r => r[0]), v: normaliseMeter(data.readings.map(r => r[1])),
+      tt: tempData.temperatures.map(r => r[0]), tv: tempData.temperatures.map(r => r[1]), latest: tempData.latest,
+      prices: priceData.prices, info: priceInfo(priceData),
+    };
+    renderToday(lastToday);
+  } catch (e) {
+    $('todayUpdated').textContent = 'Could not load today’s data.';
+  }
+}
+
+// Tank colour by temperature: blue when cold, through amber and orange to deep red when hot
+function tempColor(t) {
+  const stops = [[10, [109, 167, 236]], [30, [158, 197, 244]], [40, [244, 162, 97]], [52, [235, 104, 52]], [66, [194, 65, 12]]];
+  if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
+  for (let i = 1; i < stops.length; i++) {
+    const [t1, c1] = stops[i], [t0, c0] = stops[i - 1];
+    if (t <= t1) { const f = (t - t0) / (t1 - t0); return `rgb(${c0.map((c, k) => Math.round(c + f * (c1[k] - c)))})`; }
+  }
+  return `rgb(${stops[stops.length - 1][1]})`;
+}
+// The boiler drawn as a tank: hot water on top (its share = how charged the tank is), a flame while heating
+function drawTank(temp, charge, heating, fresh) {
+  const x = 15, y = 22, w = 90, h = 180, hotH = h * charge;
+  const label = temp == null ? '–' : fmt(temp, 0) + '°';
+  const labelY = y + Math.max(40, Math.min(h - 20, hotH / 2 + 8));
+  $('tankSvg').innerHTML = `
+    <defs><clipPath id="tankClip"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="45"/></clipPath></defs>
+    <rect x="50" y="8" width="20" height="16" rx="3" fill="${css('--text-secondary')}"/>
+    <g clip-path="url(#tankClip)">
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${tempColor(state.coldWater)}" opacity=".45"/>
+      ${temp == null ? '' : `<rect x="${x}" y="${y}" width="${w}" height="${hotH}" fill="${tempColor(temp)}" opacity="${fresh ? 1 : .5}"/>`}
+      ${hotH > 4 && hotH < h - 4 ? `<line x1="${x}" x2="${x + w}" y1="${y + hotH}" y2="${y + hotH}" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 4" opacity=".8"/>` : ''}
+    </g>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="45" fill="none" stroke="${css('--text-secondary')}" stroke-width="3"/>
+    <text x="60" y="${labelY}" text-anchor="middle" font-size="26" font-weight="700" fill="#fff"
+      stroke="rgba(0,0,0,.25)" stroke-width="3" paint-order="stroke">${label}</text>
+    ${heating ? `<path class="flame" d="M60 228c-7 0-11-5-9-11 1-4 5-6 5-11 4 3 6 7 5 11 2-1 3-3 3-5 4 4 5 9 3 12-1 3-4 4-7 4z" fill="${css('--series-4')}"/>` : ''}`;
+}
+
+function renderToday(d) {
+  const { t, v, tt, tv, zone } = d, now = Date.now(), midnight = d.today.toMillis();
+  const lastT = t.length ? t[t.length - 1] : null;
+  const at = ms => !t.length || ms < t[0] || ms > Math.max(lastT, now) ? null : v[lastIndexAtOrBefore(t, ms)];
+  const gapIn = (a, b) => { for (let i = 1; i < t.length; i++) if (t[i] > a && t[i - 1] < b && t[i] - t[i - 1] > GAP_MS) return true; return false; };
+  const ago = ms => { const m = Math.round((now - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : durText(now - ms) + ' ago'; };
+  $('todayUpdated').textContent = 'Updated ' + DateTime.now().setZone(zone).toFormat('HH:mm') + ', refreshes every 5 minutes';
+
+  // Tank picture: temperature, hot water left, heating
+  const runs = heatingRuns(t, v, now - 2 * 86400000, now).filter(r => !r.late);
+  const lastRun = runs[runs.length - 1];
+  const latest = d.latest;
+  if (latest) {
+    const [lt, temp] = latest, fresh = now - lt < 30 * 60000;
+    const before = tempNear(tt, tv, lt - 10 * 60000);
+    const heating = fresh && ((lastRun && now - lastRun.end < 10 * 60000) || (before != null && temp - before >= 1));
+    const cold = state.coldWater, full = state.simHigh;
+    const charge = Math.min(1, Math.max(0, (temp - cold) / (full - cold)));
+    // Hot water at 40 °C (mixed with cold) before the tank drops below 40 °C, counting the tank as well mixed:
+    // a lower bound, as a real tank keeps its hot water on top
+    const at40 = temp > SHOWER_C ? state.simLitres * (temp - SHOWER_C) / (SHOWER_C - cold) : 0;
+    const [cls, word] = !fresh ? ['old', 'no fresh reading'] : temp >= 50 ? ['hot', 'hot'] : temp >= state.simLow ? ['warm', 'warm'] : ['cool', 'cool'];
+    $('tyPill').hidden = false; $('tyPill').className = 'pill ' + cls; $('tyPill').textContent = word;
+    $('tyLeft').textContent = at40 >= 1 ? '≈ ' + fmt(at40, 0) + ' L' : 'No hot water';
+    $('tyLeftNote').textContent = at40 >= 1 ? 'at 40 °C (at least) · ≈ ' + durText(at40 / SHOWER_L_PER_MIN * 60000) + ' of showering'
+      : 'the tank is below 40 °C';
+    if (heating) {
+      const kw = lastRun && now - lastRun.end < 10 * 60000 ? Math.min(5, Math.max(0.5, runKw(lastRun))) : state.simPower;
+      const mins = temp < full ? (full - temp) * kwhPerDegree() / kw * 60 : 0;
+      $('tyHeat').innerHTML = '<span style="color:var(--series-4)">▲</span> Heating now' + (lastRun ? ', since ' + hhmm(lastRun.start) : '') +
+        (mins >= 5 ? '<div class="note">full (' + fmt(full, 0) + ' °C) in about ' + durText(Math.round(mins / 5) * 5 * 60000) + '</div>' : '');
+    } else $('tyHeat').textContent = '';
+    $('tyTempNote').textContent = fmt(Math.round(charge * 100), 0) + '% charged · measured ' + ago(lt);
+    drawTank(temp, charge, heating, fresh);
+  } else {
+    $('tyPill').hidden = true; $('tyLeft').textContent = '–'; $('tyLeftNote').textContent = 'no temperature readings';
+    $('tyHeat').textContent = ''; $('tyTempNote').textContent = '';
+    drawTank(null, 0, false, false);
+  }
+
+  // Used today, against the usual amount by this time of day
+  const used = at(midnight) != null && lastT >= midnight ? Math.max(0, at(Math.min(now, lastT)) - at(midnight)) : null;
+  $('tyUsed').textContent = used == null ? '–' : fmt(used, 1) + ' kWh';
+  const elapsed = now - midnight, usual = [];
+  for (let k = 1; k <= USUAL_DAYS; k++) {
+    const s = d.today.minus({ days: k }).toMillis(), e = s + elapsed;
+    if (at(s) != null && lastT >= e && !gapIn(s, e)) usual.push(at(e) - at(s));
+  }
+  const usualAvg = usual.length ? usual.reduce((x, y) => x + y, 0) / usual.length : null;
+  const by = DateTime.fromMillis(now, { zone }).toFormat('HH:mm');
+  $('tyUsedNote').textContent = used == null ? 'no readings today yet'
+    : usualAvg == null ? 'no earlier days to compare'
+    : Math.abs(used - usualAvg) < 0.15 ? 'about usual for ' + by
+    : fmt(Math.abs(used - usualAvg), 1) + ' kWh ' + (used < usualAvg ? 'less' : 'more') + ' than usual by ' + by;
+  if (lastT != null && lastT < now - 3 * 3600000 && used != null) $('tyUsedNote').textContent += ' · last meter reading ' + ago(lastT);
+
+  // Hot water today (virtual meter, hour by hour up to the newest tank reading)
+  const until = Math.min(now, Math.max(lastT ?? 0, tt.length ? tt[tt.length - 1] : 0));
+  const edges = [];
+  for (let s = midnight; s < until; s += 3600000) edges.push(s);
+  edges.push(until);
+  const water = until > midnight ? waterUse(at, tt, tv, edges).filter(Boolean) : [];
+  if (water.length) {
+    const L = sumOf(water, 'litres'), shower = sumOf(water, 'shower');
+    $('tyWater').textContent = '≈ ' + fmt(L, 0) + ' L';
+    $('tyWaterNote').textContent = 'from the tank; ≈ ' + fmt(shower, 0) + ' L at 40 °C, like ' + durText(shower / SHOWER_L_PER_MIN * 60000) + ' of showering';
+  } else { $('tyWater').textContent = '–'; $('tyWaterNote').textContent = 'needs energy and tank readings'; }
+
+  // Cost today
+  const P = d.prices;
+  const price = ms => { for (const p of P) if (ms >= p[0] && ms < p[0] + p[2] * 60000) return p[1]; return null; };
+  let cost = 0, priced = false;
+  for (let s = midnight; s < Math.min(now, lastT ?? midnight); s += 15 * 60000) {
+    const a0 = at(s), a1 = at(Math.min(s + 15 * 60000, lastT)), p = price(s);
+    if (a0 != null && a1 != null && p != null) { cost += Math.max(0, a1 - a0) * p / 1000; priced = true; }
+  }
+  $('tyCost').textContent = priced ? fmtMoney(cost, d.info) : '–';
+  $('tyCostNote').textContent = priced ? d.info.name + (d.info.household ? '' : ', energy only') : 'no prices for today';
+
+  // Last heating run
+  const r = lastRun;
+  if (!r) { $('tyRun').textContent = '–'; $('tyRunNote').textContent = 'none in the last two days'; }
+  else if (now - r.end < 10 * 60000) {
+    $('tyRun').textContent = 'Heating now';
+    $('tyRunNote').textContent = 'since ' + hhmm(r.start) + ', ' + fmt(r.kwh, 1) + ' kWh so far';
+  } else {
+    $('tyRun').textContent = fmt(r.kwh, 1) + ' kWh';
+    $('tyRunNote').textContent = hhmm(r.start) + '–' + hhmm(r.end) + ' (' + durText(r.end - r.start) + '), ended ' + ago(r.end);
+  }
+
+  // Last 24 hours: kWh per quarter-hour and the tank temperature
+  const from = DateTime.fromMillis(now - 86400000, { zone }).startOf('hour').toMillis();
+  const bars = [];
+  for (let s = from; s < now; s += 15 * 60000) {
+    const e = s + 15 * 60000, a0 = at(s), a1 = e <= lastT ? at(e) : null;
+    bars.push({ x: s + 7.5 * 60000, y: a0 != null && a1 != null && !gapIn(s, e) ? Math.max(0, a1 - a0) : null });
+  }
+  const temps = [];
+  tt.forEach((x, i) => { if (x >= from) temps.push({ x, y: tv[i] }); });
+  if (todayChart) todayChart.destroy();
+  todayChart = new Chart($('todayChart'), {
+    data: { datasets: [
+      { type: 'bar', label: 'kWh per 15 min', data: bars, backgroundColor: css('--series-1'), barPercentage: 1, categoryPercentage: 0.9, order: 1 },
+      { type: 'line', label: 'Tank, °C', yAxisID: 'y2', data: temps, borderColor: css('--series-4'), borderWidth: 1.5,
+        pointRadius: 0, pointHoverRadius: 3, spanGaps: 15 * 60000, order: 0 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { ...timeAxis('hour'), min: from, max: now, offset: false },
+        y: { beginAtZero: true, suggestedMax: 0.4, title: { display: true, text: 'kWh', color: css('--text-secondary') },
+             grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+        y2: { position: 'right', suggestedMin: 20, suggestedMax: 70, title: { display: true, text: '°C', color: css('--text-secondary') },
+              grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => hhmm(items[0].raw.x - (items[0].dataset.type === 'bar' ? 7.5 * 60000 : 0)),
+          label: item => item.dataset.type === 'bar' ? fmt(item.raw.y) + ' kWh in 15 min' : 'tank ' + fmt(item.raw.y, 1) + ' °C',
+        } },
+      },
+    },
+  });
+}
+// ---- savings and heat loss ------------------------------------------------------
+// Its own last 30 days, whatever range is picked below. An estimate only: nothing is switched.
+const SAVINGS_DAYS = 30, MONTH_DAYS = 30.4;
+let savingsData = null, savingsSeq = 0, savingsCache = null, savingsChart = null, lossChart = null;
+
+async function loadSavings() {
+  const zone = state.zone, today = DateTime.now().setZone(zone).startOf('day');
+  const key = tariffKey() + '|' + today.toISODate();
+  if (savingsData && savingsData.key === key && Date.now() - savingsData.at < 3600000) return;
+  const seq = ++savingsSeq;
+  const from = today.minus({ days: SAVINGS_DAYS }).toISODate(), to = today.toISODate();
+  const url = new URL(READINGS_URL, window.location.origin);
+  url.searchParams.set('start_date', from);
+  url.searchParams.set('end_date', to);
+  try {
+    const [data, priceData, tempData] = await Promise.all([apiJson(url), fetchPrices(from, to), fetchTemperatures(from, to)]);
+    if (seq !== savingsSeq) return;
+    savingsData = { key, at: Date.now(), today, ds: makeDataset(data, priceData, tempData) };
+    savingsCache = null;
+    renderSavings();
+  } catch (e) {
+    $('svHint').textContent = 'Could not load the last 30 days.';
+  }
+}
+
+// The smart schedule run over each complete day, plus the sensor's cooling measurements
+function savingsResults() {
+  const { ds, today } = savingsData;
+  const key = [state.simPower, state.simReady, state.simCool, state.simLitres, state.simLow, state.simHigh, state.spread].join('|');
+  if (savingsCache && savingsCache.key === key) return savingsCache;
+  savingsCache = withDataset(ds, () => {
+    const days = [];
+    for (let k = SAVINGS_DAYS; k >= 1; k--) {
+      const r = simulateDay(today.minus({ days: k }));
+      if (r) days.push({ day: r.dayStart, energy: r.energy, simEnergy: r.simEnergy, actualCost: r.actualCost,
+                         simCost: r.simCost, moved: r.moved, fits: r.fits, flatPrice: !!r.flatPrice });
+    }
+    const pv = PV.filter(v => v != null);
+    return { key, days, cal: sensorCalibration(), P: PRICE, meanPrice: pv.length ? pv.reduce((a, v) => a + v, 0) / pv.length / 1000 : null };
+  });
+  return savingsCache;
+}
+
+function renderSavings() {
+  if (!savingsData) return;
+  const { days, cal, P, meanPrice } = savingsResults();
+  const tile = (label, value, note) => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></div>`;
+  const sum = k => days.reduce((a, r) => a + r[k], 0);
+  const n = days.length;
+  // Average price actually paid per kWh (weights the prices by when the boiler ran)
+  const perKwh = n && sum('energy') > 0 ? sum('actualCost') / sum('energy') : meanPrice;
+
+  // 1. Switching the heater on only in cheap hours
+  if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+  const rules = 'never below ' + fmt(state.simLow, 0) + ' °C' + (state.simReady == null ? '' : ', full again by ' + String(state.simReady).padStart(2, '0') + ':00');
+  if (!n) {
+    $('svHint').textContent = 'Not enough complete days with readings and ' + P.name + ' prices in the last 30 days yet.';
+    $('svTiles').innerHTML = ''; $('svChartBox').hidden = true;
+  } else if (days.every(r => r.flatPrice)) {
+    $('svHint').textContent = 'With a ' + P.name + ' every hour costs the same, so the timing saves nothing. ' +
+      'What still saves money is a cooler tank: see the heat loss below.';
+    $('svTiles').innerHTML = ''; $('svChartBox').hidden = true;
+  } else {
+    const actual = sum('actualCost'), saved = actual - sum('simCost'), extra = sum('simEnergy') - sum('energy');
+    const tight = days.filter(r => !r.fits).length;
+    $('svHint').textContent = 'What the last ' + n + ' complete day' + (n > 1 ? 's' : '') + ' would have cost if the boiler had been switched on only in ' +
+      'the cheapest hours (' + rules + '), for the same hot water. ' + P.name + ' prices' + (P.household ? '' : ', energy only') +
+      '. An estimate from the meter and the tank sensor; nothing is switched. The rules are in More → Smart schedule.' +
+      (days.some(r => r.simCost > r.actualCost) ? ' Orange bars: days the ' + fmt(state.simLitres, 0) + ' L tank could not hold enough heat from the cheap hours, ' +
+        'so switching would have cost more; on days like these the boiler is better left on as usual.' : '');
+    $('svTiles').innerHTML = [
+      tile('Saved in ' + n + ' days', fmtMoney(saved, P), actual > 0 ? fmt(100 * saved / actual, 0) + '% of ' + fmtMoney(actual, P) : ''),
+      tile('Per month', fmtMoney(saved / n * MONTH_DAYS, P), '≈ ' + fmtMoney(saved / n * 365, P) + ' per year'),
+      tile('Moved to cheaper hours', fmt(sum('moved') / n, 1) + ' kWh/day', fmt(sum('moved'), 0) + ' kWh in ' + n + ' days'),
+      tile('Standby losses', (extra <= 0 ? '−' : '+') + fmt(Math.abs(extra) / n, 2) + ' kWh/day',
+        (extra <= 0 ? 'less: the tank waits cooler between uses' : 'more: heat bought early waits longer in the tank') +
+        (tight ? ' · ' + tight + ' day(s) too short to stay above ' + fmt(state.simLow, 0) + ' °C' : '')),
+    ].join('');
+    $('svChartBox').hidden = false;
+    savingsChart = new Chart($('svChart'), {
+      type: 'bar',
+      data: { labels: days.map(r => r.day.toFormat('d LLL')), datasets: [{
+        label: 'Saved', data: days.map(r => r.actualCost - r.simCost), borderRadius: 3,
+        backgroundColor: days.map(r => css(r.actualCost >= r.simCost ? '--series-3' : '--series-2')) }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        scales: {
+          x: { grid: { display: false }, border: { display: false }, ticks: { color: css('--text-muted'), maxRotation: 0, autoSkipPadding: 8 } },
+          y: { beginAtZero: true, title: { display: true, text: 'Saved per day, ' + moneySymbol(P), color: css('--text-secondary') },
+               grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+        },
+        plugins: { legend: { display: false }, tooltip: { ...tooltipStyle(), callbacks: {
+          title: items => days[items[0].dataIndex].day.toFormat('cccc d LLL'),
+          label: item => { const r = days[item.dataIndex];
+            return ['Saved ' + fmtMoney(item.raw, P), 'usual ' + fmtMoney(r.actualCost, P) + ', switched ' + fmtMoney(r.simCost, P)]; },
+        } } },
+      },
+    });
+  }
+
+  // 2. Heat lost to the room by tank temperature: proportional to (tank − room), as measured by the sensor
+  if (lossChart) { lossChart.destroy(); lossChart = null; }
+  const C = kwhPerDegree(), measured = !!(cal && cal.tauH);
+  const tau = measured ? cal.tauH : (60 - AMBIENT_C) / Math.max(0.05, state.simCool);
+  const lossKw = temp => C * Math.max(0, temp - AMBIENT_C) / tau;   // kWh per hour = kW
+  const usualT = cal && cal.setpoint != null ? Math.round(cal.setpoint) : state.simHigh;
+  const pts = measured ? cal.cooling.map(c => ({ x: c.temp, y: c.perHour * C * 1000 })) : [];
+  $('lossHint').textContent = 'Heat the tank loses to the room (about ' + AMBIENT_C + ' °C) while no water is used. The hotter the water, the faster it goes. ' +
+    (measured ? 'Measured by the tank sensor in ' + pts.length + ' quiet 3-hour stretch' + (pts.length > 1 ? 'es' : '') + ' of the last 30 days (dots); ' +
+                'the line follows them, growing with the difference to the room temperature.'
+              : 'No quiet stretches in the tank readings yet, so this uses the "Cooling at 60 °C" setting (' + fmt(state.simCool, 1) + ' °C/h).') +
+    ' Watts and kWh depend on the tank size: ' + fmt(state.simLitres, 0) + ' L.';
+  $('lossChartBox').hidden = false;
+  const line = [];
+  for (let x = 30; x <= 75; x += 1) line.push({ x, y: lossKw(x) * 1000 });
+  lossChart = new Chart($('lossChart'), {
+    data: { datasets: [
+      { type: 'line', label: 'Loss', data: line, borderColor: css('--series-2'), borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, order: 1 },
+      { type: 'scatter', label: 'Measured', data: pts, backgroundColor: css('--series-1'), pointRadius: 3, pointHoverRadius: 5, order: 2 },
+      { type: 'scatter', label: 'Usual', data: [{ x: usualT, y: lossKw(usualT) * 1000 }], backgroundColor: css('--series-2'),
+        borderColor: css('--surface-1'), borderWidth: 2, pointRadius: 7, pointHoverRadius: 8, order: 0 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', intersect: false },
+      scales: {
+        x: { type: 'linear', min: 30, max: 75, title: { display: true, text: 'Tank temperature, °C', color: css('--text-secondary') },
+             grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), stepSize: 5 } },
+        y: { beginAtZero: true, title: { display: true, text: 'Loss, W', color: css('--text-secondary') },
+             grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-muted'), maxTicksLimit: 5 } },
+      },
+      plugins: { legend: { display: false }, tooltip: { ...tooltipStyle(), callbacks: {
+        title: items => fmt(items[0].raw.x, 1) + ' °C',
+        label: item => (item.datasetIndex === 1 ? 'measured ' : item.datasetIndex === 2 ? 'usual temperature: ' : '') +
+          fmt(item.raw.y, 0) + ' W = ' + fmt(item.raw.y / 1000, 3) + ' kWh per hour',
+      } } },
+    },
+  });
+
+  const temps = [...new Set([40, 45, 50, 55, 60, 65, 70, usualT])].sort((a, b) => b - a);
+  const money = v => perKwh == null ? '–' : fmtMoney(v * perKwh, P);
+  $('lossTable').innerHTML = '<thead><tr><th>Tank</th><th>Loss</th><th>kWh per hour</th><th>kWh per day</th><th>Cools by</th><th>Per month</th></tr></thead><tbody>' +
+    temps.map(t => `<tr${t === usualT ? ' class="now"' : ''}><td>${t} °C${t === usualT ? ' (usual)' : ''}</td><td>${fmt(lossKw(t) * 1000, 0)} W</td>` +
+      `<td>${fmt(lossKw(t), 3)}</td><td>${fmt(lossKw(t) * 24, 2)}</td><td>${fmt((t - AMBIENT_C) / tau, 2)} °C/h</td>` +
+      `<td>${money(lossKw(t) * 24 * MONTH_DAYS)}</td></tr>`).join('') + '</tbody>';
+  const lower = Math.max(45, usualT - 10), diff = (lossKw(usualT) - lossKw(lower)) * 24;
+  $('lossNote').textContent = (diff > 0 ? 'Keeping the tank at ' + lower + ' °C instead of ' + usualT + ' °C would lose ' + fmt(diff, 2) + ' kWh less per day' +
+    (perKwh == null ? '' : ', ≈ ' + fmtMoney(diff * MONTH_DAYS * perKwh, P) + ' per month') + ', but holds less hot water. ' : '') +
+    (perKwh == null ? '' : 'Costs use ' + fmtMoney(perKwh, P) + ' per kWh, the average ' + P.name + ' price the boiler paid' +
+      (P.household ? '' : ' (energy only)') + '. ') + 'Usual = the temperature the sensor reads after a typical heating run.';
+}
+loadSavings();
+setInterval(loadSavings, 3600000);
+setInterval(loadToday, TODAY_REFRESH_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadToday(); });
+
+function renderTable(t) {
+  const wrap = $('tableWrap');
+  wrap.hidden = !state.table;
+  if (!state.table) return;
+  const cells = (r, tag) => r.map((c, i) => `<${tag}${i ? ' class="num"' : ''}>${c}</${tag}>`).join('');
+  wrap.innerHTML = '<table><thead><tr>' + cells(t.head, 'th') + '</tr></thead><tbody>' +
+    t.rows.map(r => '<tr>' + cells(r, 'td') + '</tr>').join('') + '</tbody></table>';
+}
+
+// The today panel follows the market and tariff chosen above
+async function reload() { loadToday(); loadSavings(); if (await load()) render(); }
+
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+(async () => {
+  const today = DateTime.now().setZone(state.zone).toISODate();
+  state.from = state.to = today;
+  await load();  // first call also tells us where the data ends
+  const lastDay = BOUNDS.last ? DateTime.fromMillis(BOUNDS.last, { zone: state.zone }) : DateTime.now().setZone(state.zone);
+  if (lastDay.toISODate() >= today) { applyRange('1'); return; }
+  // no readings today yet (laptop or server off): show the last two days that have data
+  state.rangeMode = 'custom';
+  state.to = lastDay.toISODate();
+  state.from = lastDay.minus({ days: 1 }).toISODate();
+  reload();
+})();
+</script>
+</body>
+</html>
